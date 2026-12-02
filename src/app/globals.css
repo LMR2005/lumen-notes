@@ -1,26 +1,184 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --paper: #f5f2ea;
+  --surface: #fffdf8;
+  --surface-2: #faf7ef;
+  --ink: #1d2a24;
+  --ink-soft: #5b665f;
+  --ink-faint: #8b938b;
+  --line: #e5dfd2;
+  --line-strong: #d8d0bf;
+  --forest: #1f4d3f;
+  --forest-deep: #15382e;
+  --forest-soft: #e7eee7;
+  --ocean: #35617a;
+  --ocean-soft: #e8eff3;
+  --clay: #b4552d;
+  --clay-soft: #f7e9e1;
+  --plum: #6b4a68;
+  --plum-soft: #f1e9f0;
+  --highlighter: #f5df9c;
+  --highlighter-strong: #efd27a;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-forest: var(--forest);
+  --color-forest-deep: var(--forest-deep);
+  --color-forest-soft: var(--forest-soft);
+  --color-ocean: var(--ocean);
+  --color-ocean-soft: var(--ocean-soft);
+  --color-clay: var(--clay);
+  --color-clay-soft: var(--clay-soft);
+  --color-plum: var(--plum);
+  --color-plum-soft: var(--plum-soft);
+  --color-highlighter: var(--highlighter);
+  --color-highlighter-strong: var(--highlighter-strong);
+  --font-sans: var(--font-inter);
+  --font-serif: var(--font-fraunces);
+  --font-note: var(--font-source-serif);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    background-color: var(--paper);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--highlighter-strong);
+    color: var(--ink);
+  }
+
+  mark {
+    background: color-mix(in srgb, var(--highlighter) 80%, transparent);
+    color: inherit;
+    padding: 0.04em 0.2em;
+    border-radius: 3px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-forest/15 disabled:pointer-events-none disabled:opacity-45;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-forest/15 disabled:pointer-events-none disabled:opacity-45 bg-forest text-white shadow-[0_1px_2px_rgba(21,56,46,0.25)] hover:bg-forest-deep;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-forest/15 disabled:pointer-events-none disabled:opacity-45 border border-line-strong bg-surface text-ink hover:bg-surface-2;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-forest/15 disabled:pointer-events-none disabled:opacity-45 text-ink-soft hover:bg-forest-soft/70 hover:text-forest-deep;
+  }
+
+  .btn-sm {
+    @apply rounded-lg px-3 py-2 text-[13px];
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-soft;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink outline-none transition placeholder:text-ink-faint focus:border-forest/45 focus:ring-4 focus:ring-forest/10;
+  }
+
+  .label {
+    @apply mb-1.5 block text-[13px] font-medium text-ink;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-faint;
+  }
+
+  .icon-btn {
+    @apply inline-flex size-9 items-center justify-center rounded-lg border border-line bg-surface text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-forest/15;
+  }
+}
+
+.login-hero {
+  background:
+    radial-gradient(130% 120% at 10% 0%, #2c6653 0%, transparent 55%),
+    radial-gradient(100% 90% at 100% 100%, #1b4639 0%, transparent 50%),
+    linear-gradient(160deg, #15382e 0%, #102b23 100%);
+}
+
+.login-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(120% 100% at 30% 20%, black 20%, transparent 75%);
+  pointer-events: none;
+}
+
+.paper-grain {
+  background-image: radial-gradient(rgba(29, 42, 36, 0.05) 0.5px, transparent 0.5px);
+  background-size: 15px 15px;
+}
+
+.note-sheet {
+  background:
+    linear-gradient(180deg, rgba(255, 253, 248, 0.9) 0%, rgba(255, 253, 248, 0) 120px),
+    var(--surface);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.8) inset,
+    0 18px 45px -30px rgba(29, 42, 36, 0.35);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-soft-pulse {
+  animation: soft-pulse 1.6s ease-in-out infinite;
 }
