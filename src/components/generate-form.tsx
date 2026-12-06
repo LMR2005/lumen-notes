@@ -445,9 +445,9 @@ export function GenerateForm({
                 <FileText className="size-4" />
               </span>
               <div>
-                <p className="text-[12px] font-medium text-ink">Short note</p>
+                <p className="text-[12px] font-medium text-ink">Short note image</p>
                 <p className="mt-0.5 text-[10.5px] leading-4 text-ink-faint">
-                  The quick summary view comes next; this run builds the full note first.
+                  A one-page A4 PNG you can generate from the note, download, or delete.
                 </p>
               </div>
             </div>
@@ -465,6 +465,7 @@ export function GenerateForm({
           </div>
           <p className="mt-3 border-t border-line pt-3 text-[10px] leading-4 text-ink-faint">
             The full note is saved to your module and can be copied or downloaded.
+            Short notes are saved as PNG images in the same module.
           </p>
         </section>
 

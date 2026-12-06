@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock3,
   FileText,
+  ImageIcon,
   Info,
   Lock,
   NotebookPen,
@@ -18,9 +19,11 @@ import {
 } from "lucide-react";
 import { BookCover } from "@/components/book-cover";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { CombinedShortNote } from "@/components/combined-short-note";
 import { accentStyles } from "@/lib/accents";
 import {
   getBooks,
+  getCombinedShortNotes,
   getModule,
   getNotes,
   requireUser,
@@ -39,9 +42,10 @@ export default async function ModulePage({
 
   if (!activeModule) notFound();
 
-  const [moduleBooks, moduleNotes] = await Promise.all([
+  const [moduleBooks, moduleNotes, combinedNotes] = await Promise.all([
     getBooks(moduleId),
     getNotes(user.id, moduleId),
+    getCombinedShortNotes(user.id, moduleId).catch(() => []),
   ]);
   const styles = accentStyles[activeModule.accent];
   const hasBooks = moduleBooks.length > 0;
@@ -193,7 +197,8 @@ export default async function ModulePage({
                 </h2>
                 <p className="mt-0.5 text-[11px] text-ink-faint">
                   {moduleNotes.length} generated{" "}
-                  {moduleNotes.length === 1 ? "note" : "notes"} · short + full versions
+                  {moduleNotes.length === 1 ? "note" : "notes"} · short notes are
+                  saved as PNG images
                 </p>
               </div>
               {moduleNotes.length > 0 && (
@@ -246,6 +251,12 @@ export default async function ModulePage({
                             Summary
                           </span>
                         )}
+                        {note.hasShortNoteImage && (
+                          <span className="inline-flex items-center gap-1 text-[10.5px] text-forest">
+                            <ImageIcon className="size-3" />
+                            Short note PNG
+                          </span>
+                        )}
                       </div>
                     </div>
                     <ArrowRight className="mt-1 size-4 shrink-0 text-ink-faint transition-transform group-hover:translate-x-0.5 group-hover:text-forest" />
@@ -267,6 +278,12 @@ export default async function ModulePage({
               </div>
             )}
           </section>
+
+          <CombinedShortNote
+            module={activeModule}
+            notes={moduleNotes}
+            initialCombined={combinedNotes}
+          />
         </div>
 
         <aside className="space-y-5">

@@ -106,6 +106,20 @@ export type ShortNote = {
   atAGlance: { label: string; value: string }[];
   terms: { term: string; definition: string }[];
   citations: Citation[];
+  imageUrl?: string;
+  imageName?: string;
+  imageGeneratedAt?: string;
+};
+
+export type CombinedShortNote = {
+  id: string;
+  moduleId: string;
+  title: string;
+  noteIds: string[];
+  lectureCount: number;
+  imageUrl: string;
+  imageName: string;
+  createdAt: string;
 };
 
 export type Note = {
@@ -135,6 +149,7 @@ export type NoteSummary = {
   readMinutes: number;
   slidesName?: string;
   summaryProvided: boolean;
+  hasShortNoteImage: boolean;
   bookIds: string[];
 };
 

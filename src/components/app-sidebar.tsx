@@ -208,11 +208,11 @@ export function AppSidebar({
 
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[272px] border-r border-line bg-surface/85 px-5 py-6 backdrop-blur lg:flex lg:flex-col">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[272px] border-r border-line bg-surface/85 px-5 py-6 backdrop-blur lg:flex lg:flex-col print:hidden">
         <SidebarContent user={user} modules={modules} />
       </aside>
 
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-paper/90 px-4 py-3 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-paper/90 px-4 py-3 backdrop-blur lg:hidden print:hidden">
         <Logo compact />
         <div className="flex items-center gap-2">
           <Link href="/modules/new" className="btn-secondary btn-sm">
@@ -232,7 +232,7 @@ export function AppSidebar({
       </header>
 
       {open && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 lg:hidden print:hidden" role="dialog" aria-modal="true">
           <button
             type="button"
             className="absolute inset-0 bg-ink/25 backdrop-blur-[2px]"

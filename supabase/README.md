@@ -10,7 +10,8 @@ The initial schema lives in [`migrations/20261202090000_init_lumen.sql`](./migra
 | `modules` | A study module owned by a user, with its semester and accent colour |
 | `refer_books` | Persistent reference books attached to a module |
 | `notes` | Full detailed note for a lecture (plus its lecture input metadata) |
-| `short_notes` | One-page short note, one per note |
+| `short_notes` | One-page short note image, one per note, plus its structured text |
+| `combined_short_notes` | Saved combined short note images that span several notes in a module |
 | `note_sections` | Ordered sections/blocks of the full note |
 | `note_sources` | Books used by a full note |
 | `short_note_sources` | Books used by a short note |
@@ -115,8 +116,27 @@ Each full note ends with two extra sections:
   student solves them alone. Practice questions prefer calculations and
   derivations over definitions.
 
-The short note is not generated yet; the reader opens directly on the full
-note until that step is added.
+## Short note images
+
+Short notes are stored as **PNG images**, not PDFs or editable documents.
+
+- `POST /api/notes/<noteId>/short-note` asks Gemini for the brief (only if the
+  note has no stored short note yet), renders an original A4 PNG, uploads it to
+  the private `short-note-images` bucket at
+  `<user_id>/short-notes/<noteId>.png`, and records the path on `short_notes`.
+- `DELETE /api/notes/<noteId>/short-note` removes both the stored PNG and the
+  `short_notes` row, so the user can delete a short note they no longer want.
+- `POST /api/modules/<moduleId>/combined-short-note` combines 2–8 notes into one
+  saved A4 PNG at `<user_id>/combined-short-notes/<id>.png` and stores the
+  metadata (title, note ids, lectures, brief text) in `combined_short_notes`.
+- `GET /api/modules/<moduleId>/combined-short-note` lists saved combined images;
+  `DELETE /api/combined-short-notes/<id>` removes one.
+- The reader and module page only show image previews with PNG download and
+  delete actions. There is no Print / PDF / TXT export for short notes.
+
+Apply [`migrations/20261204100000_stored_short_note_images.sql`](./migrations/20261204100000_stored_short_note_images.sql)
+before using this feature. It adds the image columns, the
+`combined_short_notes` table, RLS policies, and the `short-note-images` bucket.
 
 ## App environment variables
 
@@ -148,7 +168,7 @@ await supabase.auth.signUp({
   email,
   password,
   options: {
-    emailRedirectTo: `${origin}/auth/callback`,
+    emailRedirectTo: `${origin}/auth/confirm`,
     data: {
       full_name: "Amara Okafor",
       university: "Northfield University",
@@ -164,9 +184,9 @@ await supabase.auth.signUp({
 - The `on_auth_user_created` trigger inserts the matching `public.profiles`
   row in the same transaction, so the profile is saved even before the email
   is confirmed.
-- Confirmation links return to `/auth/callback`, which exchanges the code for
-  a session. If Supabase falls back to the site root, the login page handles
-  the `?code=` parameter too.
+- Confirmation links return to `/auth/confirm`, which accepts either a
+  `token_hash` + `type` pair or a PKCE `code`. `/auth/callback` remains as an
+  alias for links created before `/auth/confirm` existed.
 - **Local development:** turn off **Authentication → Sign In / Providers →
   Email → Confirm email** in the Supabase dashboard to sign new users in
   immediately. With it on, the project's email quota (2 messages/hour on the
@@ -178,6 +198,43 @@ select id, full_name, university, semester, created_at
 from public.profiles
 order by created_at desc;
 ```
+
+## Email confirmation on Vercel
+
+The confirmation link must point at the deployed domain. If Supabase still has
+`http://localhost:3000` as its Site URL, a confirmation email opened in
+production will send the browser back to localhost and the link will appear
+broken.
+
+In **Supabase Dashboard → Authentication → URL Configuration**:
+
+- **Site URL:** `https://<your-production-domain>` (for example
+  `https://lumen-notes.vercel.app`)
+- **Redirect URLs:** add every origin that can register:
+  - `https://<your-production-domain>/auth/confirm`
+  - `https://<your-production-domain>/auth/callback`
+  - `http://localhost:3000/auth/confirm`
+  - `http://localhost:3000/auth/callback`
+  - For Vercel preview deployments, also add the exact preview origin plus
+    `/auth/confirm` and `/auth/callback`, or a scoped wildcard such as
+    `https://*-<your-team>.vercel.app/**`.
+
+Then open **Authentication → Emails → Confirm signup** and use the ready-made
+template in [`email-templates/confirm-signup.html`](./email-templates/confirm-signup.html).
+Set the subject to `Confirm your email for Lumen`. The important part of the
+body is the confirmation button:
+
+```html
+<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email">Confirm your email address</a>
+```
+
+`{{ .RedirectTo }}` is the app's `emailRedirectTo` value
+(`https://.../auth/confirm`). This token-hash flow works even when the email is
+opened on a different device, whereas the default `{{ .ConfirmationURL }}` PKCE
+flow needs the code-verifier cookie from the browser that signed up.
+
+After changing the template or URL configuration, request a new confirmation
+email. Existing links were generated with the old settings.
 
 ## Test user (manual seed)
 
@@ -201,5 +258,6 @@ the generated profile, and the module/book/note counts (all `0`).
 | --- | --- | --- |
 | `reference-books` | `<user_id>/<file>` | Book PDFs / EPUBs |
 | `lecture-slides` | `<user_id>/<file>` | Lecture PDFs / PPTs |
+| `short-note-images` | `<user_id>/short-notes/`, `<user_id>/combined-short-notes/` | Saved PNG short notes |
 
-Both buckets are private. Use signed URLs when displaying or downloading files.
+All buckets are private. Use signed URLs when displaying or downloading files.

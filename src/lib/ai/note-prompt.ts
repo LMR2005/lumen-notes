@@ -25,7 +25,7 @@ Output requirements:
   - kind "diagram" for a process, cycle, classification, or hierarchy: set a "title" and 2 to 6 "steps", each with a short "label" and optional "detail".
 - Give every visual a short "caption" explaining what the student should notice.
 - Aim for 900 to 1800 words in the content sections.
-- Write all mathematics symbolically, never as spoken words. Use =, +, -, ×, /, and ^ for powers. For example write "y = x^2 - 6x + 5", never "y equals x squared minus 6x plus 5". This applies everywhere, including when the book or slide spells the maths out in words — translate it into symbols.
+- Write all mathematics symbolically, never as spoken words. Use =, +, -, ×, /, and ^ for powers. For example write "y = x^2 - 6x + 5", never "y equals x squared minus 6x plus 5". This applies everywhere, including when the book or slide spells the maths out in words — translate it into symbols. If an exponent or numerator has more than one term, wrap it in parentheses: write "x^(n - 1)" and "(s_2 - s_1) / (t_2 - t_1)", never "x^n - 1" when you mean n minus one as the power.
 - Also return workedExamples and practiceQuestions. These are added as their own sections at the end of the note, so do not include them in the content sections.
 
 Worked examples:
@@ -338,6 +338,29 @@ function cleanText(value: unknown, maxLength: number) {
 const SPOKEN_MATH =
   /\b(equals|squared|cubed|plus|minus|times|divided by|to the power|prime)\b/i;
 
+const SPOKEN_DIGITS: Record<string, string> = {
+  zero: "0",
+  one: "1",
+  two: "2",
+  three: "3",
+  four: "4",
+  five: "5",
+  six: "6",
+  seven: "7",
+  eight: "8",
+  nine: "9",
+  ten: "10",
+};
+
+/** Fixes formulas such as "x^n - one" without touching ordinary prose. */
+function normalizeSpokenDigits(value: string) {
+  return value.replace(
+    /([=+\-×/^]\s*)(zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi,
+    (_match, operator: string, word: string) =>
+      `${operator}${SPOKEN_DIGITS[word.toLowerCase()] ?? word}`
+  );
+}
+
 /**
  * Textbooks and slides often spell maths out in words. Convert that spoken
  * form into symbols so the reader can show "y = x^2 - 6x + 5" instead of
@@ -375,13 +398,18 @@ function symbolizeMath(value: string) {
  * Only rewrite prose when it clearly contains an equation, so ordinary text
  * such as "mean squared error" is left alone.
  */
-function normalizeMathText(value: string) {
+export function normalizeMathText(value: string) {
   if (!value) return value;
-  if (!/\b(equals|squared|cubed|to the power)\b/i.test(value)) return value;
-  if (!/[=+\-×/]|\b(equals|squared|cubed|plus|minus|times)\b/i.test(value)) {
-    return value;
+  const digitsFixed = normalizeSpokenDigits(value);
+  if (!/\b(equals|squared|cubed|to the power)\b/i.test(digitsFixed)) {
+    return digitsFixed;
   }
-  return symbolizeMath(value);
+  if (
+    !/[=+\-×/]|\b(equals|squared|cubed|plus|minus|times)\b/i.test(digitsFixed)
+  ) {
+    return digitsFixed;
+  }
+  return normalizeSpokenDigits(symbolizeMath(digitsFixed));
 }
 
 function listItemText(value: unknown) {

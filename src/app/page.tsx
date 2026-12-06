@@ -17,7 +17,7 @@ export default async function LoginPage({
       <LoginForm
         initialError={
           authError === "confirmation"
-            ? "That confirmation link is invalid or has expired. Try signing in, or register again."
+            ? "That confirmation link is invalid or has expired. Open the newest link in the same browser, or ask for a new one by registering again. If you already confirmed your email, sign in below."
             : undefined
         }
       />

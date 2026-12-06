@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>Confirm your email for Lumen</title>
+    <!--
+      Supabase → Authentication → Emails → Confirm signup
+
+      Required Supabase variables:
+        {{ .Email }}        the address being confirmed
+        {{ .RedirectTo }}   the app's emailRedirectTo value (…/auth/confirm)
+        {{ .TokenHash }}    the one-time email token
+        {{ .SiteURL }}      the configured Site URL
+
+      Keep the token_hash flow in the button link so the email also works
+      when it is opened on a different device from the one used to sign up.
+    -->
+  </head>
+  <body style="margin:0;padding:0;background-color:#f5f2ea;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+    <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f5f2ea;opacity:0;">
+      Confirm your email address to activate your Lumen account and start building book-grounded study notes.
+      &#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;
+    </div>
+
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f5f2ea;">
+      <tr>
+        <td align="center" style="padding:36px 16px 44px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">
+            <!-- Header -->
+            <tr>
+              <td style="background-color:#1f4d3f;border-radius:18px 18px 0 0;padding:30px 36px 28px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td style="vertical-align:middle;">
+                      <span style="display:inline-block;font-family:Georgia,'Times New Roman',serif;font-size:27px;line-height:1;font-weight:700;letter-spacing:-0.4px;color:#fffdf8;">
+                        Lumen<span style="color:#f5df9c;">.</span>
+                      </span>
+                      <div style="margin-top:7px;font-family:Arial,Helvetica,sans-serif;font-size:9px;line-height:1.4;letter-spacing:2.4px;text-transform:uppercase;color:#ffffff;opacity:0.58;">
+                        Grounded study notes
+                      </div>
+                    </td>
+                    <td align="right" style="vertical-align:middle;">
+                      <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background-color:#f5df9c;font-size:0;line-height:0;">&nbsp;</span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Body -->
+            <tr>
+              <td style="background-color:#fffdf8;border-left:1px solid #e5dfd2;border-right:1px solid #e5dfd2;padding:42px 40px 36px;">
+                <p style="margin:0 0 14px;font-family:Arial,Helvetica,sans-serif;font-size:10px;line-height:1.4;letter-spacing:2.2px;text-transform:uppercase;color:#8b938b;">
+                  Welcome to Lumen
+                </p>
+
+                <h1 style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:31px;line-height:1.18;font-weight:600;letter-spacing:-0.5px;color:#1d2a24;">
+                  Confirm your email address
+                </h1>
+
+                <p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.75;color:#5b665f;">
+                  Thanks for signing up. Confirm
+                  <strong style="color:#1d2a24;font-weight:600;">{{ .Email }}</strong>
+                  to activate your account and start turning each lecture into a focused short note and a full, book-grounded study note.
+                </p>
+
+                <p style="margin:0 0 28px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.75;color:#5b665f;">
+                  This is the only step left. Click the button below to verify your address.
+                </p>
+
+                <!-- Button -->
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 26px;">
+                  <tr>
+                    <td align="center" style="background-color:#1f4d3f;border-radius:10px;">
+                      <a
+                        href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=email"
+                        style="display:inline-block;padding:15px 30px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1;font-weight:700;letter-spacing:0.1px;color:#ffffff;text-decoration:none;border-radius:10px;"
+                      >
+                        Confirm email address
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#8b938b;">
+                  If the button does not work, copy this link into your browser:
+                </p>
+                <p style="margin:0 0 30px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.65;word-break:break-all;color:#35617a;">
+                  <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=email" style="color:#35617a;text-decoration:underline;">
+                    {{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=email
+                  </a>
+                </p>
+
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
+                  <tr>
+                    <td style="background-color:#f5f2ea;border:1px solid #e5dfd2;border-radius:12px;padding:16px 18px;">
+                      <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#5b665f;">
+                        <strong style="color:#1d2a24;">A quick note on safety.</strong>
+                        This link can only be used once. If you did not create a Lumen account, you can safely ignore this email.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.75;color:#5b665f;">
+                  See you in your notes,<br />
+                  <strong style="color:#1d2a24;">The Lumen team</strong>
+                </p>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td style="background-color:#faf7ef;border:1px solid #e5dfd2;border-top:0;border-radius:0 0 18px 18px;padding:24px 36px 26px;">
+                <p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.7;color:#8b938b;text-align:center;">
+                  Lumen turns lecture material into study notes grounded in your module&rsquo;s reference books.
+                </p>
+                <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.7;color:#8b938b;text-align:center;">
+                  Sent by Lumen &middot;
+                  <a href="{{ .SiteURL }}" style="color:#1f4d3f;text-decoration:underline;">{{ .SiteURL }}</a>
+                </p>
+              </td>
+            </tr>
+          </table>
+
+          <p style="margin:20px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:10px;line-height:1.6;color:#8b938b;text-align:center;">
+            You received this email because someone signed up for Lumen with this address.
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

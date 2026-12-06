@@ -143,15 +143,17 @@ export default async function NotePage({
 
   return (
     <div className="animate-rise">
-      <Breadcrumbs
-        items={[
-          { label: "Modules", href: "/modules" },
-          { label: activeModule.title, href: `/modules/${activeModule.id}` },
-          { label: note.title },
-        ]}
-      />
+      <div className="print:hidden">
+        <Breadcrumbs
+          items={[
+            { label: "Modules", href: "/modules" },
+            { label: activeModule.title, href: `/modules/${activeModule.id}` },
+            { label: note.title },
+          ]}
+        />
+      </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link
           href={`/modules/${activeModule.id}`}
           className="inline-flex items-center gap-1.5 rounded-lg text-[12px] font-medium text-ink-soft transition-colors hover:text-forest"
@@ -182,14 +184,14 @@ export default async function NotePage({
           citations={citations}
         />
 
-        <aside className="hidden space-y-4 xl:sticky xl:top-6 xl:block">
+        <aside className="hidden space-y-4 xl:sticky xl:top-6 xl:block print:hidden">
           {sourcesCard}
           {inputCard}
           {moreNotesCard}
         </aside>
       </div>
 
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:hidden">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:hidden print:hidden">
         {sourcesCard}
         <div className="space-y-4">
           {inputCard}

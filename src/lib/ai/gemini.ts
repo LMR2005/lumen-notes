@@ -27,6 +27,33 @@ export class AiRequestError extends Error {
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const REQUEST_TIMEOUT_MS = 115_000;
 
+// The configured model intermittently answers 503 "high demand" for large
+// note requests. Retry those briefly instead of failing the user's generation.
+const MAX_ATTEMPTS = 3;
+const RETRY_DELAYS_MS = [450, 1200];
+const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+function retryDelayMs(response: Response | null, attempt: number) {
+  const retryAfter = response?.headers.get("retry-after");
+
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds)) {
+      return Math.min(5000, Math.max(0, seconds * 1000));
+    }
+    const retryAt = Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) {
+      return Math.min(5000, Math.max(0, retryAt - Date.now()));
+    }
+  }
+
+  return RETRY_DELAYS_MS[attempt - 1] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1];
+}
+
 function friendlyError(status: number, detail: string | undefined) {
   const suffix = detail ? ` (${detail})` : "";
 
@@ -54,6 +81,7 @@ export async function generateJson<T>(options: {
   parts: GeminiPart[];
   schema: Record<string, unknown>;
   maxOutputTokens?: number;
+  timeoutMs?: number;
 }): Promise<T> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
@@ -64,51 +92,76 @@ export async function generateJson<T>(options: {
   }
 
   const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
-  let response: Response;
+  let response: Response | null = null;
+  let data: GeminiResponse | null = null;
 
-  try {
-    response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: options.system }] },
-          contents: [{ role: "user", parts: options.parts }],
-          generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: options.maxOutputTokens ?? 16384,
-            responseMimeType: "application/json",
-            responseSchema: options.schema,
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    try {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
           },
-        }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: options.system }] },
+            contents: [{ role: "user", parts: options.parts }],
+            generationConfig: {
+              temperature: 0.4,
+              maxOutputTokens: options.maxOutputTokens ?? 16384,
+              responseMimeType: "application/json",
+              responseSchema: options.schema,
+            },
+          }),
+          signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+        }
+      );
+      data = (await response.json().catch(() => null)) as GeminiResponse | null;
+    } catch (error) {
+      if (attempt === MAX_ATTEMPTS) {
+        if (error instanceof DOMException && error.name === "TimeoutError") {
+          throw new AiRequestError(
+            "The AI took too long to write this note. Try a shorter summary or fewer books.",
+            504
+          );
+        }
+        throw new AiRequestError(
+          "Lumen could not reach Gemini. Check the server's internet connection and try again."
+        );
       }
-    );
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "TimeoutError") {
+
+      console.warn(
+        `[lumen] Gemini request failed (attempt ${attempt}/${MAX_ATTEMPTS}); retrying: ${String(error)}`
+      );
+      await sleep(retryDelayMs(null, attempt));
+      continue;
+    }
+
+    if (response.ok) break;
+
+    const status = response.status;
+    const detail = data?.error?.message;
+
+    if (!RETRYABLE_STATUSES.has(status) || attempt === MAX_ATTEMPTS) {
+      console.error(`[lumen] Gemini ${status}: ${detail ?? "unknown error"}`);
       throw new AiRequestError(
-        "The AI took too long to write this note. Try a shorter summary or fewer books.",
-        504
+        friendlyError(status, detail?.slice(0, 240)),
+        status === 429 ? 503 : 502
       );
     }
-    throw new AiRequestError(
-      "Lumen could not reach Gemini. Check the server's internet connection and try again."
+
+    const delay = retryDelayMs(response, attempt);
+    console.warn(
+      `[lumen] Gemini ${status}: ${detail ?? "unknown error"}; retrying in ${delay}ms (attempt ${attempt + 1}/${MAX_ATTEMPTS})`
     );
+    await sleep(delay);
   }
 
-  const data = (await response.json().catch(() => null)) as GeminiResponse | null;
-
-  if (!response.ok) {
-    console.error(
-      `[lumen] Gemini ${response.status}: ${data?.error?.message ?? "unknown error"}`
-    );
+  if (!response) {
     throw new AiRequestError(
-      friendlyError(response.status, data?.error?.message?.slice(0, 240)),
-      response.status === 429 ? 503 : 502
+      "Lumen could not reach Gemini. Check the server's internet connection and try again."
     );
   }
 

@@ -10,6 +10,7 @@ import type {
   AppUser,
   Block,
   Book,
+  CombinedShortNote,
   ModuleWithCounts,
   Note,
   NoteSummary,
@@ -72,6 +73,10 @@ type NoteSourceRow = {
   pages: string[] | null;
 };
 
+type ShortNoteSummaryRow = {
+  image_path: string | null;
+};
+
 type NoteSummaryRow = {
   id: string;
   module_id: string;
@@ -83,6 +88,7 @@ type NoteSummaryRow = {
   slides_name: string | null;
   summary_provided: boolean | null;
   note_sources: NoteSourceRow[] | null;
+  short_notes: ShortNoteSummaryRow | ShortNoteSummaryRow[] | null;
 };
 
 type SectionCitationRow = {
@@ -103,9 +109,12 @@ type ShortNoteRow = {
   key_points: unknown;
   at_a_glance: unknown;
   terms: unknown;
+  image_path: string | null;
+  image_name: string | null;
+  image_generated_at: string | null;
 };
 
-type NoteRow = NoteSummaryRow & {
+type NoteRow = Omit<NoteSummaryRow, "short_notes"> & {
   input_summary: string | null;
   short_notes: ShortNoteRow | ShortNoteRow[] | null;
   note_sections: NoteSectionRow[] | null;
@@ -131,7 +140,13 @@ function mapModule(row: ModuleRow): ModuleWithCounts {
   };
 }
 
+function shortNoteRowFrom(row: NoteSummaryRow) {
+  const value = row.short_notes;
+  return Array.isArray(value) ? value[0] ?? null : value ?? null;
+}
+
 function mapNoteSummary(row: NoteSummaryRow): NoteSummary {
+  const short = shortNoteRowFrom(row);
   return {
     id: row.id,
     moduleId: row.module_id,
@@ -142,6 +157,7 @@ function mapNoteSummary(row: NoteSummaryRow): NoteSummary {
     readMinutes: row.read_minutes ?? 5,
     slidesName: row.slides_name ?? undefined,
     summaryProvided: Boolean(row.summary_provided),
+    hasShortNoteImage: Boolean(short?.image_path),
     bookIds: (row.note_sources ?? []).map((source) => source.book_id),
   };
 }
@@ -327,20 +343,88 @@ export async function getNotes(
 ): Promise<NoteSummary[]> {
   await connection();
   const supabase = await createClient();
-  let query = supabase
-    .from("notes")
-    .select(
-      "id, module_id, title, subtitle, lecture_date, created_at, read_minutes, slides_name, summary_provided, note_sources(book_id)"
-    )
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false });
 
-  if (moduleId) query = query.eq("module_id", moduleId);
+  function run(withImages: boolean) {
+    let query = supabase
+      .from("notes")
+      .select(
+        `id, module_id, title, subtitle, lecture_date, created_at, read_minutes, slides_name, summary_provided, note_sources(book_id)${
+          withImages
+            ? ", short_notes!short_notes_note_id_fkey(image_path)"
+            : ""
+        }`
+      )
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
 
-  const { data, error } = await query;
+    if (moduleId) query = query.eq("module_id", moduleId);
+    return query;
+  }
+
+  let { data, error } = await run(true);
+  if (error) {
+    // Pre-migration databases do not have short_notes.image_path yet, so fall
+    // back to the plain listing instead of breaking the whole library.
+    ({ data, error } = await run(false));
+  }
   if (error) throw new Error(error.message);
 
   return ((data ?? []) as unknown as NoteSummaryRow[]).map(mapNoteSummary);
+}
+
+type CombinedShortNoteRow = {
+  id: string;
+  module_id: string;
+  title: string;
+  note_ids: string[] | null;
+  lectures: unknown;
+  image_path: string;
+  image_name: string;
+  created_at: string;
+};
+
+export async function getCombinedShortNotes(
+  userId: string,
+  moduleId: string
+): Promise<CombinedShortNote[]> {
+  await connection();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("combined_short_notes")
+    .select(
+      "id, module_id, title, note_ids, lectures, image_path, image_name, created_at"
+    )
+    .eq("user_id", userId)
+    .eq("module_id", moduleId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as unknown as CombinedShortNoteRow[];
+  const result: CombinedShortNote[] = [];
+
+  for (const row of rows) {
+    const { data: signed } = await supabase.storage
+      .from("short-note-images")
+      .createSignedUrl(row.image_path, 60 * 60, {
+        download: row.image_name,
+      });
+
+    if (!signed?.signedUrl) continue;
+
+    result.push({
+      id: row.id,
+      moduleId: row.module_id,
+      title: row.title,
+      noteIds: Array.isArray(row.note_ids) ? row.note_ids : [],
+      lectureCount: Array.isArray(row.lectures) ? row.lectures.length : 0,
+      imageUrl: signed.signedUrl,
+      imageName: row.image_name,
+      createdAt: formatRelativeTime(row.created_at),
+    });
+  }
+
+  return result;
 }
 
 export async function getNote(
@@ -350,15 +434,32 @@ export async function getNote(
 ): Promise<Note | null> {
   await connection();
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("notes")
-    .select(
-      "id, module_id, title, subtitle, lecture_date, created_at, read_minutes, slides_name, summary_provided, input_summary, note_sources(book_id, pages), short_notes(overview, key_points, at_a_glance, terms), note_sections(id, position, heading, blocks, note_section_citations(book_id, page))"
-    )
-    .eq("id", noteId)
-    .eq("module_id", moduleId)
-    .eq("user_id", userId)
-    .maybeSingle();
+
+  // Name the short_notes foreign key explicitly: the live database has more
+  // than one relationship between notes and short_notes, so PostgREST cannot
+  // infer the embed on its own. Keep a fallback for databases that have not
+  // run the stored-image migration yet.
+  const baseSelect =
+    "id, module_id, title, subtitle, lecture_date, created_at, read_minutes, slides_name, summary_provided, input_summary, note_sources(book_id, pages), note_sections(id, position, heading, blocks, note_section_citations(book_id, page))";
+  const imageSelect =
+    "short_notes!short_notes_note_id_fkey(overview, key_points, at_a_glance, terms, image_path, image_name, image_generated_at)";
+  const plainShortSelect =
+    "short_notes!short_notes_note_id_fkey(overview, key_points, at_a_glance, terms)";
+
+  function run(withImages: boolean) {
+    return supabase
+      .from("notes")
+      .select(
+        `${baseSelect}, ${withImages ? imageSelect : plainShortSelect}`
+      )
+      .eq("id", noteId)
+      .eq("module_id", moduleId)
+      .eq("user_id", userId)
+      .maybeSingle();
+  }
+
+  let { data, error } = await run(true);
+  if (error) ({ data, error } = await run(false));
 
   if (error) throw new Error(error.message);
   if (!data) return null;
@@ -386,6 +487,16 @@ export async function getNote(
     (source.pages ?? []).map((page) => ({ bookId: source.book_id, page }))
   );
 
+  let shortNoteImageUrl: string | undefined;
+  if (shortNoteRow?.image_path) {
+    const { data: signed } = await supabase.storage
+      .from("short-note-images")
+      .createSignedUrl(shortNoteRow.image_path, 60 * 60, {
+        download: shortNoteRow.image_name || undefined,
+      });
+    shortNoteImageUrl = signed?.signedUrl ?? undefined;
+  }
+
   return {
     ...summary,
     inputSummary: row.input_summary ?? "",
@@ -396,6 +507,11 @@ export async function getNote(
         []) as Note["shortNote"]["atAGlance"],
       terms: (shortNoteRow?.terms ?? []) as Note["shortNote"]["terms"],
       citations: shortNoteCitations,
+      imageUrl: shortNoteImageUrl,
+      imageName: shortNoteRow?.image_name ?? undefined,
+      imageGeneratedAt: shortNoteRow?.image_generated_at
+        ? formatRelativeTime(shortNoteRow.image_generated_at)
+        : undefined,
     },
     fullNote: sections,
   };

@@ -196,7 +196,7 @@ export function LibraryList({
                 <div className="mt-auto flex items-center justify-between border-t border-line pt-3.5">
                   <span className="inline-flex items-center gap-1.5 text-[10px] text-ink-faint">
                     <FileText className="size-3" />
-                    Short + full note
+                    {note.hasShortNoteImage ? "Short note image + full note" : "Full note"}
                   </span>
                   <span className="flex size-7 items-center justify-center rounded-full border border-line bg-surface-2 text-ink-soft transition-all group-hover:border-forest group-hover:bg-forest group-hover:text-white">
                     <ArrowRight className="size-3.5" />

@@ -68,7 +68,7 @@ export function RegisterForm() {
       email: email.trim(),
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        emailRedirectTo: `${window.location.origin}/auth/confirm`,
         data: {
           full_name: name.trim(),
           university: university.trim(),

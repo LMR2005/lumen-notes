@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   AlignLeft,
   BookOpen,
@@ -10,9 +12,11 @@ import {
   Copy,
   Download,
   FileText,
-  Highlighter,
+  LoaderCircle,
   Pencil,
   Presentation,
+  Sparkles,
+  Trash2,
 } from "lucide-react";
 import type { Book, Block, Module, Note, Span } from "@/lib/data";
 import { ChartVisual, DiagramVisual } from "@/components/note-visuals";
@@ -71,6 +75,7 @@ function EquationText({ text }: { text: string }) {
   return <>{nodes}</>;
 }
 
+/** Like SpanText, but renders powers such as x^2 as superscripts. */
 function BlockView({
   block,
   bookMap,
@@ -229,11 +234,17 @@ function BlockView({
 }
 
 export function NoteReader({ note, module, books, citations }: NoteReaderProps) {
-  const hasShortNote =
+  const router = useRouter();
+  const hasShortNoteContent =
     note.shortNote.overview.length > 0 || note.shortNote.keyPoints.length > 0;
-  const [mode, setMode] = useState<Mode>(hasShortNote ? "short" : "full");
+  const hasShortNoteImage = Boolean(note.shortNote.imageUrl);
+  const [mode, setMode] = useState<Mode>("short");
+  const activeMode: Mode = mode;
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [shortNoteError, setShortNoteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const bookMap = new Map(books.map((book) => [book.id, book]));
   const citationMap = new Map(citations.map((item) => [item.bookId, item.pages]));
@@ -241,13 +252,70 @@ export function NoteReader({ note, module, books, citations }: NoteReaderProps) 
     .map((id) => bookMap.get(id))
     .filter((book): book is Book => Boolean(book));
 
+  const contentSections = note.fullNote.filter(
+    (section) =>
+      !/^worked examples/i.test(section.heading) &&
+      !/^practice questions/i.test(section.heading)
+  );
+
+  async function createShortNote() {
+    if (generating) return;
+    setGenerating(true);
+    setShortNoteError("");
+    try {
+      const response = await fetch(`/api/notes/${note.id}/short-note`, {
+        method: "POST",
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { error?: string }
+        | null;
+      if (!response.ok) {
+        throw new Error(payload?.error ?? "Lumen could not create the short note image.");
+      }
+      setMode("short");
+      router.refresh();
+    } catch (error) {
+      setShortNoteError(
+        error instanceof Error ? error.message : "Lumen could not create the short note image."
+      );
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function deleteShortNote() {
+    if (deleting) return;
+    if (!window.confirm("Delete this short note image? You can generate it again later.")) {
+      return;
+    }
+    setDeleting(true);
+    setShortNoteError("");
+    try {
+      const response = await fetch(`/api/notes/${note.id}/short-note`, { method: "DELETE" });
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) {
+        throw new Error(payload?.error ?? "Could not delete the short note.");
+      }
+      setMode("full");
+      router.refresh();
+    } catch (error) {
+      setShortNoteError(error instanceof Error ? error.message : "Could not delete the short note.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function selectMode(next: Mode) {
+    setMode(next);
+  }
+
   function spansToText(spans: Span[]) {
     return spans.map((span) => span.text).join("");
   }
 
   function noteToText() {
     const lines: string[] = [];
-    lines.push(`LUMEN ${mode === "short" ? "SHORT NOTE" : "FULL NOTE"}`);
+    lines.push(`LUMEN ${activeMode === "short" ? "SHORT NOTE" : "FULL NOTE"}`);
     lines.push(`${module.code} — ${module.title}`);
     lines.push(note.title);
     lines.push(note.subtitle);
@@ -257,9 +325,14 @@ export function NoteReader({ note, module, books, citations }: NoteReaderProps) 
     );
     lines.push("");
 
-    if (mode === "short") {
+    if (activeMode === "short") {
       lines.push("OVERVIEW");
       lines.push(spansToText(note.shortNote.overview));
+      lines.push("");
+      lines.push("WHAT WE COVERED");
+      contentSections.forEach((section, index) => {
+        lines.push(`${index + 1}. ${section.heading}`);
+      });
       lines.push("");
       lines.push("KEY POINTS");
       note.shortNote.keyPoints.forEach((point, index) => {
@@ -361,7 +434,7 @@ export function NoteReader({ note, module, books, citations }: NoteReaderProps) 
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `${module.code.toLowerCase().replace(/\s+/g, "-")}-${note.id}-${mode}-note.txt`;
+    anchor.download = `${module.code.toLowerCase().replace(/\s+/g, "-")}-${note.id}-${activeMode}-note.txt`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -371,82 +444,205 @@ export function NoteReader({ note, module, books, citations }: NoteReaderProps) 
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_18px_50px_-40px_rgba(29,42,36,0.5)]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2.5 sm:px-4">
-        {hasShortNote ? (
-          <div
-            className="flex items-center rounded-lg border border-line bg-surface-2 p-0.5"
-            role="tablist"
-            aria-label="Note version"
+    <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_18px_50px_-40px_rgba(29,42,36,0.5)] print:rounded-none print:border-0 print:shadow-none">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2.5 sm:px-4 print:hidden">
+        <div
+          className="flex items-center rounded-lg border border-line bg-surface-2 p-0.5"
+          role="tablist"
+          aria-label="Note version"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMode === "short"}
+            onClick={() => selectMode("short")}
+            className={`rounded-md px-3 py-1.5 text-[11.5px] font-medium transition-all ${
+              activeMode === "short"
+                ? "bg-surface text-ink shadow-sm"
+                : "text-ink-soft hover:text-ink"
+            }`}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "short"}
-              onClick={() => setMode("short")}
-              className={`rounded-md px-3 py-1.5 text-[11.5px] font-medium transition-all ${
-                mode === "short"
-                  ? "bg-surface text-ink shadow-sm"
-                  : "text-ink-soft hover:text-ink"
-              }`}
-            >
-              Short note
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "full"}
-              onClick={() => setMode("full")}
-              className={`rounded-md px-3 py-1.5 text-[11.5px] font-medium transition-all ${
-                mode === "full"
-                  ? "bg-surface text-ink shadow-sm"
-                  : "text-ink-soft hover:text-ink"
-              }`}
-            >
-              Full note
-            </button>
-          </div>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-[11.5px] font-medium text-ink-soft">
-            <FileText className="size-3.5 text-forest" />
-            Full detailed note
-          </span>
-        )}
+            Short note
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMode === "full"}
+            onClick={() => selectMode("full")}
+            className={`rounded-md px-3 py-1.5 text-[11.5px] font-medium transition-all ${
+              activeMode === "full"
+                ? "bg-surface text-ink shadow-sm"
+                : "text-ink-soft hover:text-ink"
+            }`}
+          >
+            Full note
+          </button>
+        </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={copyNote}
-            className="icon-btn"
-            aria-label="Copy note text"
-            title="Copy note"
-          >
-            {copied ? <Check className="size-4 text-forest" /> : <Copy className="size-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={downloadNote}
-            className="btn-secondary btn-sm"
-            title="Download as a text file"
-          >
-            {downloaded ? (
-              <Check className="size-3.5 text-forest" />
-            ) : (
-              <Download className="size-3.5" />
-            )}
-            {downloaded ? "Saved" : "Download"}
-          </button>
+          {activeMode === "short" ? (
+            hasShortNoteImage ? (
+              <>
+                <a
+                  href={note.shortNote.imageUrl}
+                  download={note.shortNote.imageName ?? undefined}
+                  className="btn-secondary btn-sm"
+                  title="Download this short note as a PNG image"
+                >
+                  <Download className="size-3.5" />
+                  <span className="hidden sm:inline">Download PNG</span>
+                  <span className="sm:hidden">Save</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={deleteShortNote}
+                  disabled={deleting}
+                  className="btn-secondary btn-sm text-clay disabled:cursor-progress disabled:opacity-70"
+                  title="Delete this short note image"
+                >
+                  {deleting ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="size-3.5" />
+                  )}
+                  <span className="hidden sm:inline">Delete</span>
+                </button>
+              </>
+            ) : null
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={copyNote}
+                className="icon-btn"
+                aria-label="Copy full note text"
+                title="Copy full note"
+              >
+                {copied ? (
+                  <Check className="size-4 text-forest" />
+                ) : (
+                  <Copy className="size-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={downloadNote}
+                className="btn-secondary btn-sm"
+                title="Download the full note as a text file"
+              >
+                {downloaded ? (
+                  <Check className="size-3.5 text-forest" />
+                ) : (
+                  <Download className="size-3.5" />
+                )}
+                {downloaded ? "Saved" : "Download"}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      <div className="paper-grain bg-paper/60 p-3 sm:p-5 lg:p-6">
-        <article className="note-sheet mx-auto max-w-[820px] rounded-xl border border-line px-5 py-7 sm:px-9 sm:py-9 lg:px-11">
+      <div className="paper-grain bg-paper/60 p-3 sm:p-5 lg:p-6 print:bg-white print:p-0">
+        {activeMode === "short" ? (
+          <div className="mx-auto max-w-[820px]">
+            {note.shortNote.imageUrl ? (
+              <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-[0_18px_45px_-30px_rgba(29,42,36,0.35)]">
+                <Image
+                  src={note.shortNote.imageUrl}
+                  alt={`Saved one-page short note image for ${note.title}`}
+                  width={1240}
+                  height={1754}
+                  unoptimized
+                  className="block h-auto w-full"
+                />
+              </div>
+            ) : (
+              <div className="flex aspect-[1240/1754] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-line-strong bg-surface-2/30 px-8 text-center">
+                <span className="flex size-14 items-center justify-center rounded-2xl bg-forest text-white">
+                  {generating ? (
+                    <LoaderCircle className="size-6 animate-spin" />
+                  ) : (
+                    <Presentation className="size-6" />
+                  )}
+                </span>
+                <p className="text-[14px] font-semibold text-ink">
+                  {generating
+                    ? "Drawing your short note image…"
+                    : hasShortNoteContent
+                      ? "Your one-page brief is ready to draw"
+                      : "No short note image saved yet"}
+                </p>
+                <p className="max-w-[46ch] text-[11.5px] leading-5 text-ink-soft">
+                  {generating
+                    ? "Lumen is drawing an original A4 image from this note: a mind map, charts, key terms, and a subject-specific backdrop."
+                    : hasShortNoteContent
+                      ? "The brief already exists. Generate the saved A4 PNG to see it as a finished revision page you can download or delete."
+                      : "Generate one A4 PNG from this note. The image is saved with the note, so you can download or delete it any time."}
+                </p>
+                {shortNoteError ? (
+                  <p className="rounded-lg border border-clay/25 bg-clay-soft/50 px-3 py-2 text-[10.5px] leading-4 text-clay">
+                    {shortNoteError}
+                  </p>
+                ) : null}
+                {!generating ? (
+                  <button
+                    type="button"
+                    onClick={createShortNote}
+                    className="btn-primary btn-sm mt-1"
+                  >
+                    <Sparkles className="size-3.5" />
+                    Generate short note image
+                  </button>
+                ) : null}
+              </div>
+            )}
+            {note.shortNote.imageUrl ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[10.5px] text-ink-faint">
+                  Saved PNG · A4 portrait · 1240 × 1754 px
+                  {note.shortNote.imageGeneratedAt
+                    ? ` · ${note.shortNote.imageGeneratedAt}`
+                    : ""}
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <a
+                    href={note.shortNote.imageUrl}
+                    download={note.shortNote.imageName ?? undefined}
+                    className="btn-secondary btn-sm"
+                  >
+                    <Download className="size-3.5" />
+                    Download PNG
+                  </a>
+                  <button
+                    type="button"
+                    onClick={deleteShortNote}
+                    disabled={deleting}
+                    className="btn-secondary btn-sm text-clay disabled:cursor-progress disabled:opacity-70"
+                  >
+                    {deleting ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="size-3.5" />
+                    )}
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {shortNoteError && note.shortNote.imageUrl ? (
+              <p className="mt-2 rounded-lg border border-clay/25 bg-clay-soft/50 px-3 py-2 text-[10.5px] leading-4 text-clay">
+                {shortNoteError}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+        <article className="note-sheet mx-auto max-w-[820px] rounded-xl border border-line px-5 py-7 sm:px-9 sm:py-9 lg:px-11 print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="eyebrow">
               {module.code} · {module.title}
             </p>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-highlighter/40 px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[#7a5f16]">
-              {mode === "short" ? "One-page brief" : "Full detailed note"}
+              Full detailed note
             </span>
           </div>
 
@@ -475,95 +671,12 @@ export function NoteReader({ note, module, books, citations }: NoteReaderProps) 
           <div className="mt-6 flex items-center gap-3">
             <span className="h-px flex-1 bg-ink/15" />
             <span className="text-[8.5px] font-semibold uppercase tracking-[0.22em] text-ink-faint">
-              {mode === "short" ? "Short note · 1 page" : "Full note"}
+              Full note
             </span>
             <span className="h-px flex-1 bg-ink/15" />
           </div>
 
-          {mode === "short" ? (
-            <div className="mt-6">
-              <p className="text-[9px] font-semibold uppercase tracking-[0.18em] text-ink-faint">
-                Overview
-              </p>
-              <p className="mt-2 font-note text-[14px] leading-[1.75] text-ink">
-                <SpanText spans={note.shortNote.overview} />
-              </p>
-
-              <div className="mt-6">
-                <h2 className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink">
-                  <Highlighter className="size-3.5 text-[#9a7b1c]" />
-                  Key points to remember
-                </h2>
-                <ol className="mt-3 space-y-3">
-                  {note.shortNote.keyPoints.map((point, index) => (
-                    <li key={index} className="flex gap-3">
-                      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-highlighter/55 font-serif text-[10.5px] font-semibold text-[#6f5718]">
-                        {index + 1}
-                      </span>
-                      <p className="font-note text-[13.5px] leading-6 text-ink">
-                        <SpanText spans={point} />
-                      </p>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-
-              <div className="mt-6 grid gap-3 rounded-xl border border-line bg-paper/60 p-4 sm:grid-cols-3">
-                {note.shortNote.atAGlance.map((item) => (
-                  <div key={item.label}>
-                    <p className="text-[8.5px] font-semibold uppercase tracking-[0.13em] text-ink-faint">
-                      {item.label}
-                    </p>
-                    <p className="mt-1 text-[11.5px] font-medium leading-4.5 text-ink">
-                      {item.value}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-6">
-                <h2 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink">
-                  Key terms
-                </h2>
-                <dl className="mt-3 grid gap-x-6 gap-y-3.5 sm:grid-cols-2">
-                  {note.shortNote.terms.map((term) => (
-                    <div key={term.term}>
-                      <dt className="text-[11.5px] font-semibold text-ink">
-                        {term.term}
-                      </dt>
-                      <dd className="mt-0.5 font-note text-[12px] leading-5 text-ink-soft">
-                        {term.definition}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-
-              <div className="mt-7 border-t border-line pt-4">
-                <p className="text-[8.5px] font-semibold uppercase tracking-[0.18em] text-ink-faint">
-                  Grounded in
-                </p>
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
-                  {sourceList.map((book) => (
-                    <span
-                      key={book.id}
-                      className="inline-flex items-center gap-1.5 text-[9.5px] text-ink-soft"
-                    >
-                      <span className="size-1.5 rounded-full bg-forest/60" />
-                      {shortAuthor(book.authors)}
-                      <span className="text-ink-faint">
-                        pp. {citationMap.get(book.id)?.join(", ") ?? "—"}
-                      </span>
-                    </span>
-                  ))}
-                </div>
-                <p className="mt-4 text-[9px] text-ink-faint">
-                  Generated by Lumen · {note.createdAt} · One-page short note
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-6">
+          <div className="mt-6">
               {note.fullNote.map((section, index) => (
                 <section
                   key={section.id}
@@ -632,9 +745,9 @@ export function NoteReader({ note, module, books, citations }: NoteReaderProps) 
               <p className="mt-5 text-[9px] text-ink-faint">
                 Generated by Lumen · {note.createdAt} · Full detailed note
               </p>
-            </div>
-          )}
+          </div>
         </article>
+        )}
       </div>
     </div>
   );

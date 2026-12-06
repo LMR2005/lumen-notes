@@ -154,6 +154,59 @@
     0 18px 45px -30px rgba(29, 42, 36, 0.35);
 }
 
+.note-a4-header::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 0.7px, transparent 0.7px);
+  background-size: 13px 13px;
+  mask-image: radial-gradient(90% 110% at 82% 0%, black 8%, transparent 72%);
+  pointer-events: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #short-note-print {
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.print-combined * {
+    visibility: hidden;
+  }
+
+  body.print-combined #combined-short-note-sheet,
+  body.print-combined #combined-short-note-sheet * {
+    visibility: visible;
+  }
+
+  body.print-combined #combined-short-note-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+
 @keyframes rise {
   from {
     opacity: 0;

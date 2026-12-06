@@ -22,15 +22,30 @@ function truncateLabel(label: string) {
   return label.length > 13 ? `${label.slice(0, 12)}…` : label;
 }
 
-export function ChartVisual({ block }: { block: ChartBlock }) {
+export function ChartVisual({
+  block,
+  compact = false,
+}: {
+  block: ChartBlock;
+  compact?: boolean;
+}) {
   const { labels, values, chartType, unit } = block;
+
+  const width = compact ? 700 : CHART_WIDTH;
+  const height = compact ? 176 : CHART_HEIGHT;
+  const padLeft = compact ? 38 : PAD_LEFT;
+  const padRight = compact ? 12 : PAD_RIGHT;
+  const padTop = compact ? 14 : PAD_TOP;
+  const padBottom = compact ? 32 : PAD_BOTTOM;
+  const labelSize = compact ? 10 : 8.5;
+  const axisSize = compact ? 10 : 9;
 
   const min = Math.min(0, ...values);
   const max = Math.max(0, ...values);
   const range = max - min || 1;
-  const plotWidth = CHART_WIDTH - PAD_LEFT - PAD_RIGHT;
-  const plotHeight = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
-  const y = (value: number) => PAD_TOP + ((max - value) / range) * plotHeight;
+  const plotWidth = width - padLeft - padRight;
+  const plotHeight = height - padTop - padBottom;
+  const y = (value: number) => padTop + ((max - value) / range) * plotHeight;
   const baseline = y(0);
 
   const ticks = Array.from(new Set([min, min + range / 2, max]))
@@ -41,7 +56,7 @@ export function ChartVisual({ block }: { block: ChartBlock }) {
   const barWidth = Math.max(10, band * 0.52);
 
   const points = values.map((value, index) => ({
-    x: PAD_LEFT + band * index + band / 2,
+    x: padLeft + band * index + band / 2,
     y: y(value),
     value,
     label: labels[index] ?? "",
@@ -69,7 +84,7 @@ export function ChartVisual({ block }: { block: ChartBlock }) {
       </div>
 
       <svg
-        viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+        viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={`${block.title}. ${labels
           .map((label, index) => `${label}: ${formatValue(values[index] ?? 0)}`)
@@ -79,8 +94,8 @@ export function ChartVisual({ block }: { block: ChartBlock }) {
         {ticks.map((tick) => (
           <g key={tick}>
             <line
-              x1={PAD_LEFT}
-              x2={CHART_WIDTH - PAD_RIGHT}
+              x1={padLeft}
+              x2={width - padRight}
               y1={y(tick)}
               y2={y(tick)}
               stroke="#e5dfd2"
@@ -88,10 +103,10 @@ export function ChartVisual({ block }: { block: ChartBlock }) {
               strokeDasharray={tick === 0 ? undefined : "3 4"}
             />
             <text
-              x={PAD_LEFT - 7}
+              x={padLeft - 7}
               y={y(tick) + 3}
               textAnchor="end"
-              fontSize="8.5"
+              fontSize={labelSize}
               fill="#8b938b"
             >
               {formatValue(tick)}
@@ -123,7 +138,7 @@ export function ChartVisual({ block }: { block: ChartBlock }) {
                   x={point.x}
                   y={point.y - 8}
                   textAnchor="middle"
-                  fontSize="8.5"
+                  fontSize={labelSize}
                   fontWeight="600"
                   fill="#1d2a24"
                 >
@@ -151,7 +166,7 @@ export function ChartVisual({ block }: { block: ChartBlock }) {
                   x={point.x}
                   y={point.value >= 0 ? top - 5 : top + height + 10}
                   textAnchor="middle"
-                  fontSize="8.5"
+                  fontSize={labelSize}
                   fontWeight="600"
                   fill="#1d2a24"
                 >
@@ -166,9 +181,9 @@ export function ChartVisual({ block }: { block: ChartBlock }) {
           <text
             key={`label-${point.label}-${point.x}`}
             x={point.x}
-            y={CHART_HEIGHT - 16}
+            y={height - 12}
             textAnchor="middle"
-            fontSize="9"
+            fontSize={axisSize}
             fill="#5b665f"
           >
             <title>{point.label}</title>
