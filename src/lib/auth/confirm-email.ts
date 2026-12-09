@@ -45,17 +45,20 @@ export async function confirmEmail(request: Request) {
   const next = safeNextPath(searchParams.get("next"));
   const supabase = await createClient();
 
-  const fail = () =>
-    NextResponse.redirect(`${origin}/?authError=confirmation`);
+  const fail = (reason: "confirmation" | "oauth" | "callback" = "confirmation") =>
+    NextResponse.redirect(`${origin}/?authError=${reason}`);
 
-  // Supabase forwards its own verification errors to this route.
-  if (searchParams.get("error")) return fail();
+  // Supabase forwards provider/verification errors to this route.
+  if (searchParams.get("error")) {
+    return fail(searchParams.get("code") ? "confirmation" : "oauth");
+  }
 
   const code = searchParams.get("code");
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) return NextResponse.redirect(`${origin}${next}`);
-    return fail();
+    // The code may belong to an OAuth flow or an email confirmation flow.
+    return fail("callback");
   }
 
   const tokenHash = searchParams.get("token_hash");
@@ -66,7 +69,8 @@ export async function confirmEmail(request: Request) {
       token_hash: tokenHash,
     });
     if (!error) return NextResponse.redirect(`${origin}${next}`);
+    return fail("confirmation");
   }
 
-  return fail();
+  return fail("confirmation");
 }

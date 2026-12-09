@@ -12,6 +12,7 @@ import {
   LockKeyhole,
   Mail,
 } from "lucide-react";
+import { GoogleAuthButton } from "@/components/google-auth-button";
 import { createClient } from "@/lib/supabase/client";
 
 function friendlyAuthError(message: string) {
@@ -79,10 +80,24 @@ export function LoginForm({ initialError }: { initialError?: string }) {
         </p>
       </div>
 
+      <GoogleAuthButton
+        label="Continue with Google"
+        disabled={loading}
+        onError={setError}
+      />
+
+      <div className="my-5 flex items-center gap-3">
+        <span className="h-px flex-1 bg-line" />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-faint">
+          or continue with email
+        </span>
+        <span className="h-px flex-1 bg-line" />
+      </div>
+
       <div className="space-y-4">
         <div>
           <label htmlFor="email" className="label">
-            University email
+            Email address
           </label>
           <div className="relative">
             <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-faint" />

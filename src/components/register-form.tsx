@@ -15,6 +15,7 @@ import {
   MailCheck,
   UserRound,
 } from "lucide-react";
+import { GoogleAuthButton } from "@/components/google-auth-button";
 import { createClient } from "@/lib/supabase/client";
 
 const semesters = Array.from({ length: 8 }, (_, index) => index + 1);
@@ -138,6 +139,20 @@ export function RegisterForm() {
           Set up Lumen once, then turn every lecture into notes grounded in
           your own module books.
         </p>
+      </div>
+
+      <GoogleAuthButton
+        label="Continue with Google"
+        disabled={loading}
+        onError={setError}
+      />
+
+      <div className="my-5 flex items-center gap-3">
+        <span className="h-px flex-1 bg-line" />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-faint">
+          or register with email
+        </span>
+        <span className="h-px flex-1 bg-line" />
       </div>
 
       <fieldset disabled={loading} className="space-y-3.5">
