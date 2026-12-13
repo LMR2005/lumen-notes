@@ -75,7 +75,7 @@ export function GoogleAuthButton({
       ) : (
         <GoogleIcon className="size-4" />
       )}
-      {loading ? "Connecting to Google…" : label}
+      {loading ? "Connecting to Google???" : label}
     </button>
   );
 }

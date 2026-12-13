@@ -62,6 +62,27 @@ export function NewModuleForm() {
       return;
     }
 
+    // Trial plan limit (also enforced in DB when migration is applied).
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("plan")
+      .eq("id", user.id)
+      .maybeSingle();
+    const plan = profile?.plan === "full" ? "full" : "trial";
+    if (plan !== "full") {
+      const { count } = await supabase
+        .from("modules")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id);
+      if ((count ?? 0) >= 1) {
+        setError(
+          "Trial limit reached: you can create only 1 module. Contact the administrator to upgrade your plan: +94 71 173 5584"
+        );
+        setSaving(false);
+        return;
+      }
+    }
+
     const { data, error: insertError } = await supabase
       .from("modules")
       .insert({

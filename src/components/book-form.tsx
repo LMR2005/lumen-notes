@@ -101,6 +101,26 @@ export function BookForm({ module }: { module: Module }) {
       return;
     }
 
+    // Trial plan limit (also enforced in DB when migration is applied).
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("plan")
+      .eq("id", user.id)
+      .maybeSingle();
+    const plan = profile?.plan === "full" ? "full" : "trial";
+    if (plan !== "full") {
+      const { count } = await supabase
+        .from("refer_books")
+        .select("id", { count: "exact", head: true })
+        .eq("module_id", module.id);
+      if ((count ?? 0) >= 1) {
+        setError(
+          "Trial limit reached: you can add only 1 reference book for this module. Contact the administrator to upgrade your plan: +94 71 173 5584"
+        );
+        return;
+      }
+    }
+
     const uploadedPaths: string[] = [];
     const fileFields: {
       file_path?: string;

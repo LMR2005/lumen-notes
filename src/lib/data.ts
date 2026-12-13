@@ -1,5 +1,7 @@
 export type AccentName = "forest" | "ocean" | "clay" | "plum";
 
+export type PlanTier = "trial" | "full";
+
 export type AppUser = {
   id: string;
   email: string;
@@ -9,6 +11,8 @@ export type AppUser = {
   program: string;
   university: string;
   semester: number;
+  plan: PlanTier;
+  isAdmin: boolean;
 };
 
 export type Module = {

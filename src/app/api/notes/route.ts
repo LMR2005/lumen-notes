@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/supabase/queries";
+import { TRIAL_LIMITS, UPGRADE_CONTACT_MESSAGE } from "@/lib/admin";
 import { AiNotConfiguredError, AiRequestError, generateJson } from "@/lib/ai/gemini";
 import { selectExcerpts, type ExcerptBook } from "@/lib/ai/grounding";
 import { extractPptxText } from "@/lib/ai/slides";
@@ -89,6 +90,20 @@ export async function POST(request: Request) {
 
   const supabase = await createClient();
   let createdNoteId: string | null = null;
+
+  // Trial plan limitation (DB trigger enforces when migration is applied; this gives a friendly message).
+  if (user.plan !== "full") {
+    const { count } = await supabase
+      .from("notes")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id);
+    if ((count ?? 0) >= TRIAL_LIMITS.notes) {
+      return fail(
+        403,
+        `Trial limit reached: you can generate only ${TRIAL_LIMITS.notes} full note. ${UPGRADE_CONTACT_MESSAGE}`
+      );
+    }
+  }
 
   try {
     let payload: unknown;

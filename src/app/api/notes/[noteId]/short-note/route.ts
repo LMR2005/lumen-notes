@@ -18,6 +18,7 @@ import {
   spansText,
 } from "@/lib/poster-image";
 import { createClient } from "@/lib/supabase/server";
+import { TRIAL_LIMITS, UPGRADE_CONTACT_MESSAGE } from "@/lib/admin";
 import type { Block, Span } from "@/lib/data";
 
 type RouteContext = {
@@ -164,6 +165,21 @@ export async function POST(
 
     const note = await getOwnedNote(supabase, user.id, noteId);
     if (!note) return error("This note could not be found.", 404);
+
+    // Trial plan limitation (allow regenerating the same note's short note).
+    const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
+    const plan = profile?.plan === "full" ? "full" : "trial";
+    if (plan !== "full") {
+      const { count, data: existingRows } = await supabase
+        .from("short_notes")
+        .select("note_id, notes!inner(user_id)", { count: "exact" })
+        .eq("notes.user_id", user.id);
+      const existingShort = normalizeOne(note.short_notes);
+      const alreadyHasThis = Boolean(existingShort && ((Array.isArray(existingShort.overview) && existingShort.overview.length > 0) || (Array.isArray(existingShort.key_points) && existingShort.key_points.length > 0) || existingShort.image_path));
+      if (!alreadyHasThis && (count ?? (existingRows ?? []).length) >= TRIAL_LIMITS.shortNotes) {
+        return error(`Trial limit reached: you can generate only ${TRIAL_LIMITS.shortNotes} short note image. ${UPGRADE_CONTACT_MESSAGE}`, 403);
+      }
+    }
 
     const stored = asStoredNote(note);
     const fullNoteText = sectionsPlainText(stored.sections);

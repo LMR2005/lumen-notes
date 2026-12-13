@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import {
   AlignLeft,
   ArrowRight,
@@ -12,16 +13,22 @@ import {
 } from "lucide-react";
 import { ModuleCard } from "@/components/module-card";
 import { accentStyles } from "@/lib/accents";
+import { getDashboardGreeting } from "@/lib/greeting";
 import { getModules, getNotes, requireUser } from "@/lib/supabase/queries";
 
 export const instant = false;
 
 export default async function ModulesPage() {
+  const requestHeaders = await headers();
   const user = await requireUser();
   const [modules, notes] = await Promise.all([
     getModules(user.id),
     getNotes(user.id),
   ]);
+  const { greeting, dateLabel } = getDashboardGreeting(
+    new Date(),
+    requestHeaders.get("x-vercel-ip-timezone")
+  );
 
   const booksCount = modules.reduce((total, item) => total + item.bookCount, 0);
   const modulesWithBooks = modules.filter((item) => item.bookCount > 0).length;
@@ -35,9 +42,9 @@ export default async function ModulesPage() {
     <div className="animate-rise">
       <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">Wednesday, 2 December</p>
+          <p className="eyebrow">{dateLabel}</p>
           <h1 className="mt-2.5 font-serif text-[34px] font-semibold leading-tight tracking-tight text-ink sm:text-[40px]">
-            Good morning, {user.firstName}.
+            {greeting}, {user.firstName}.
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-6 text-ink-soft">
             {modules.length === 0

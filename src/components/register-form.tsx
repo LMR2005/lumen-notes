@@ -307,7 +307,7 @@ export function RegisterForm() {
         {loading ? (
           <>
             <LoaderCircle className="size-4 animate-spin" />
-            Creating your account…
+            Creating your account???
           </>
         ) : (
           <>

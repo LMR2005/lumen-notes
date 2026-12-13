@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  Shield,
   X,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
@@ -29,6 +30,13 @@ const navItems = [
     label: "Note library",
     icon: LibraryBig,
     isActive: (path: string) => path.startsWith("/library"),
+  },
+  {
+    href: "/admin",
+    label: "Admin",
+    icon: Shield,
+    isActive: (path: string) => path.startsWith("/admin"),
+    adminOnly: true,
   },
 ];
 
@@ -79,7 +87,9 @@ function SidebarContent({
       </Link>
 
       <nav className="mt-7 space-y-1" aria-label="Main navigation">
-        {navItems.map((item) => {
+        {navItems
+          .filter((item) => !("adminOnly" in item && item.adminOnly) || user.isAdmin)
+          .map((item) => {
           const active = item.isActive(pathname);
           return (
             <Link

@@ -3,7 +3,7 @@ import { AuthShell } from "@/components/auth-shell";
 import { RegisterForm } from "@/components/register-form";
 
 export const metadata: Metadata = {
-  title: "Create your account — Lumen",
+  title: "Create your account ??? Lumen",
 };
 
 export default function RegisterPage() {

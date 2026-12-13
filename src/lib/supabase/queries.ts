@@ -36,6 +36,7 @@ type ProfileRow = {
   university: string | null;
   program: string | null;
   semester: number | null;
+  plan: "trial" | "full" | null;
 };
 
 type BookRow = {
@@ -173,11 +174,21 @@ export const getCurrentUser = cache(async (): Promise<AppUser | null> => {
 
   if (!user) return null;
 
-  const { data: profile } = await supabase
+  let { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("full_name, university, program, semester")
+    .select("full_name, university, program, semester, plan")
     .eq("id", user.id)
     .maybeSingle<ProfileRow>();
+
+  // Backward-compatible before plan migration is applied.
+  if (profileError) {
+    const fallback = await supabase
+      .from("profiles")
+      .select("full_name, university, program, semester")
+      .eq("id", user.id)
+      .maybeSingle<ProfileRow>();
+    profile = fallback.data as ProfileRow | null;
+  }
 
   const email = user.email ?? "";
   const name = profile?.full_name?.trim() || email.split("@")[0] || "Student";
@@ -188,6 +199,8 @@ export const getCurrentUser = cache(async (): Promise<AppUser | null> => {
     .join("")
     .toUpperCase();
 
+  const { isAdminEmail } = await import("@/lib/admin");
+
   return {
     id: user.id,
     email,
@@ -197,6 +210,8 @@ export const getCurrentUser = cache(async (): Promise<AppUser | null> => {
     program: profile?.program?.trim() || "Student",
     university: profile?.university?.trim() || "",
     semester: profile?.semester ?? 1,
+    plan: (profile?.plan === "full" ? "full" : "trial") as "trial" | "full",
+    isAdmin: isAdminEmail(email),
   };
 });
 
