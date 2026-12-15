@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { generateJson, type GeminiPart } from "@/lib/ai/gemini";
 import {
-  buildShortNotePrompt,
+  buildLinkedPartsShortNotePrompt,
+  LINKED_PARTS_SHORT_NOTE_SYSTEM_INSTRUCTION,
+  sanitizeLinkedPartsShortNote,
+  sanitizeShortNote,
   SHORT_NOTE_RESPONSE_SCHEMA,
   SHORT_NOTE_SYSTEM_INSTRUCTION,
-  sanitizeShortNote,
+  buildShortNotePrompt,
   type GeneratedShortNote,
 } from "@/lib/ai/short-note";
 import {
@@ -59,6 +62,9 @@ type NoteRow = {
   modules: ModuleRow | ModuleRow[] | null;
   note_sections: SectionRow[] | null;
   short_notes: ShortNoteRow | ShortNoteRow[] | null;
+  part_group_id?: string | null;
+  part_number?: number | null;
+  part_count?: number | null;
 };
 
 type BookRow = { id: string; title: string; author: string | null };
@@ -78,6 +84,8 @@ type StoredNote = {
   }>;
 };
 
+type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
+
 function normalizeOne<T>(value: T | T[] | null): T | null {
   if (!value) return null;
   return Array.isArray(value) ? value[0] ?? null : value;
@@ -85,6 +93,36 @@ function normalizeOne<T>(value: T | T[] | null): T | null {
 
 function error(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
+}
+
+function noteSelect(withParts: boolean) {
+  const base = "id, module_id, title, subtitle, lecture_date, created_at, input_summary, summary_provided, modules!inner(id, code, title, accent), note_sections(heading, position, blocks, note_section_citations(book_id, page)), short_notes!short_notes_note_id_fkey(overview, key_points, at_a_glance, terms, image_path, image_name)";
+  return withParts
+    ? `${base}, part_group_id, part_number, part_count`
+    : base;
+}
+
+function hasShortContent(row: ShortNoteRow | null) {
+  return Boolean(
+    row &&
+      ((Array.isArray(row.overview) && row.overview.length > 0) ||
+        (Array.isArray(row.key_points) && row.key_points.length > 0) ||
+        row.image_path)
+  );
+}
+
+function findSavedShort(rows: NoteRow[]) {
+  for (const row of rows) {
+    const short = normalizeOne(row.short_notes);
+    if (hasShortContent(short) && short) {
+      return { note: row, short };
+    }
+  }
+  return null;
+}
+
+function baseTitle(title: string) {
+  return title.replace(/\s*\(Part \d+ of \d+\)\s*$/i, "").trim();
 }
 
 function buildImageName(moduleCode: string, title: string) {
@@ -124,36 +162,89 @@ function asStoredNote(row: NoteRow): StoredNote {
 
 function sectionsPlainText(sections: StoredNote["sections"]) {
   return sections
-    .map((section) => [section.heading, ...section.blocks.map((block) => {
-      if (block.kind === "p") return spansText(block.spans);
-      if (block.kind === "list") return block.items.map(spansText).join(" ");
-      if (block.kind === "quote") return `${block.text} ${block.attribution}`;
-      if (block.kind === "example") return [block.question, block.answer ?? "", block.solution ?? "", ...(block.steps ?? []).flatMap((s) => [s.text, s.equation ?? ""])].join(" ");
-      if (block.kind === "practice") return block.question;
-      if (block.kind === "chart") return [block.title, block.caption ?? "", ...block.labels, ...block.values.map(String)].join(" ");
-      return [block.title, block.caption ?? "", ...block.steps.flatMap((s) => [s.label, s.detail ?? ""])].join(" ");
-    })].join(" "))
+    .map((section) =>
+      [
+        section.heading,
+        ...section.blocks.map((block) => {
+          if (block.kind === "p") return spansText(block.spans);
+          if (block.kind === "list") return block.items.map(spansText).join(" ");
+          if (block.kind === "quote")
+            return `${block.text} ${block.attribution}`;
+          if (block.kind === "example")
+            return [
+              block.question,
+              block.answer ?? "",
+              block.solution ?? "",
+              ...(block.steps ?? []).flatMap((s) => [
+                s.text,
+                s.equation ?? "",
+              ]),
+            ].join(" ");
+          if (block.kind === "practice") return block.question;
+          if (block.kind === "chart")
+            return [
+              block.title,
+              block.caption ?? "",
+              ...block.labels,
+              ...block.values.map(String),
+            ].join(" ");
+          return [
+            block.title,
+            block.caption ?? "",
+            ...block.steps.flatMap((s) => [s.label, s.detail ?? ""]),
+          ].join(" ");
+        }),
+      ].join(" ")
+    )
     .join("\n\n");
 }
 
-async function getOwnedNote(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, noteId: string) {
-  const { data, error: noteError } = await supabase
+async function getOwnedNote(
+  supabase: SupabaseClient,
+  userId: string,
+  noteId: string
+) {
+  let { data, error: noteError } = await supabase
     .from("notes")
-    .select(
-      "id, module_id, title, subtitle, lecture_date, created_at, input_summary, summary_provided, modules!inner(id, code, title, accent), note_sections(heading, position, blocks, note_section_citations(book_id, page)), short_notes!short_notes_note_id_fkey(overview, key_points, at_a_glance, terms, image_path, image_name)"
-    )
+    .select(noteSelect(true))
     .eq("id", noteId)
     .eq("user_id", userId)
     .maybeSingle();
+
+  if (noteError) {
+    // Pre-migration databases do not have the linked-part columns yet.
+    ({ data, error: noteError } = await supabase
+      .from("notes")
+      .select(noteSelect(false))
+      .eq("id", noteId)
+      .eq("user_id", userId)
+      .maybeSingle());
+  }
 
   if (noteError) throw new Error(noteError.message);
   return (data as unknown as NoteRow | null) ?? null;
 }
 
-export async function POST(
-  _request: Request,
-  context: RouteContext
+/** Every full note generated from the same oversized lecture, in part order. */
+async function getGroupNotes(
+  supabase: SupabaseClient,
+  userId: string,
+  moduleId: string,
+  partGroupId: string
 ) {
+  const { data, error: groupError } = await supabase
+    .from("notes")
+    .select(noteSelect(true))
+    .eq("user_id", userId)
+    .eq("module_id", moduleId)
+    .eq("part_group_id", partGroupId)
+    .order("part_number", { ascending: true });
+
+  if (groupError) throw new Error(groupError.message);
+  return (data ?? []) as unknown as NoteRow[];
+}
+
+export async function POST(_request: Request, context: RouteContext) {
   try {
     const { noteId } = await context.params;
     const supabase = await createClient();
@@ -166,29 +257,55 @@ export async function POST(
     const note = await getOwnedNote(supabase, user.id, noteId);
     if (!note) return error("This note could not be found.", 404);
 
-    // Trial plan limitation (allow regenerating the same note's short note).
-    const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
+    const linkedRows =
+      note.part_group_id && (note.part_count ?? 1) > 1
+        ? await getGroupNotes(
+            supabase,
+            user.id,
+            note.module_id,
+            note.part_group_id
+          )
+        : [note];
+    const rows = linkedRows.length > 0 ? linkedRows : [note];
+    const linkedNotes = rows.map(asStoredNote);
+    const primaryRow = rows[0] ?? note;
+    const primary = linkedNotes[0] ?? asStoredNote(note);
+    const isLinked = rows.length > 1;
+    const targetNoteId = primaryRow.id;
+    const savedShort = findSavedShort(rows);
+
+    // Trial plan limitation (allow regenerating the same group's short note).
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("plan")
+      .eq("id", user.id)
+      .maybeSingle();
     const plan = profile?.plan === "full" ? "full" : "trial";
     if (plan !== "full") {
       const { count, data: existingRows } = await supabase
         .from("short_notes")
         .select("note_id, notes!inner(user_id)", { count: "exact" })
         .eq("notes.user_id", user.id);
-      const existingShort = normalizeOne(note.short_notes);
-      const alreadyHasThis = Boolean(existingShort && ((Array.isArray(existingShort.overview) && existingShort.overview.length > 0) || (Array.isArray(existingShort.key_points) && existingShort.key_points.length > 0) || existingShort.image_path));
-      if (!alreadyHasThis && (count ?? (existingRows ?? []).length) >= TRIAL_LIMITS.shortNotes) {
-        return error(`Trial limit reached: you can generate only ${TRIAL_LIMITS.shortNotes} short note image. ${UPGRADE_CONTACT_MESSAGE}`, 403);
+      if (!savedShort && (count ?? (existingRows ?? []).length) >= TRIAL_LIMITS.shortNotes) {
+        return error(
+          `Trial limit reached: you can generate only ${TRIAL_LIMITS.shortNotes} short note image. ${UPGRADE_CONTACT_MESSAGE}`,
+          403
+        );
       }
     }
 
-    const stored = asStoredNote(note);
-    const fullNoteText = sectionsPlainText(stored.sections);
+    const allSections = linkedNotes.flatMap((item) => item.sections);
+    const fullNoteText = sectionsPlainText(allSections);
     if (!fullNoteText.trim()) {
       return error("This note has no content to turn into a short note yet.", 400);
     }
 
     const sourceIds = Array.from(
-      new Set(stored.sections.flatMap((s) => s.citations.map((c) => c.bookId)).filter(Boolean))
+      new Set(
+        allSections
+          .flatMap((section) => section.citations.map((item) => item.bookId))
+          .filter(Boolean)
+      )
     );
     let sources: Array<{ id: string; title: string; author?: string }> = [];
     if (sourceIds.length > 0) {
@@ -204,15 +321,23 @@ export async function POST(
       }));
     }
 
-    const existingShort = normalizeOne(note.short_notes);
+    const existingShort = savedShort?.short ?? normalizeOne(note.short_notes);
     let short: ReturnType<typeof sanitizeShortNote>;
 
-    if (existingShort && Array.isArray(existingShort.overview) && Array.isArray(existingShort.key_points) && (existingShort.overview.length > 0 || existingShort.key_points.length > 0)) {
-      // Regenerate image from stored content.
+    if (
+      hasShortContent(existingShort) &&
+      existingShort &&
+      (!isLinked || Boolean(existingShort.image_path))
+    ) {
+      // Regenerate the PNG from stored brief content. A linked group that has
+      // brief content but no image is rebuilt from all parts instead.
       short = {
         overview: (existingShort.overview ?? []) as Span[],
         keyPoints: (existingShort.key_points ?? []) as Span[][],
-        atAGlance: (Array.isArray(existingShort.at_a_glance) ? existingShort.at_a_glance : [])
+        atAGlance: (Array.isArray(existingShort.at_a_glance)
+          ? existingShort.at_a_glance
+          : []
+        )
           .map((item) => {
             const record = asRecord(item);
             if (!record) return null;
@@ -220,8 +345,10 @@ export async function POST(
             const value = clean(record.value, 120);
             return label && value ? { label, value } : null;
           })
-          .filter((v): v is { label: string; value: string } => v !== null)
-          .slice(0, 4),
+          .filter((value): value is { label: string; value: string } =>
+            value !== null
+          )
+          .slice(0, 5),
         terms: (Array.isArray(existingShort.terms) ? existingShort.terms : [])
           .map((item) => {
             const record = asRecord(item);
@@ -230,16 +357,48 @@ export async function POST(
             const definition = clean(record.definition, 220);
             return term && definition ? { term, definition } : null;
           })
-          .filter((v): v is { term: string; definition: string } => v !== null)
-          .slice(0, 4),
+          .filter((value): value is { term: string; definition: string } =>
+            value !== null
+          )
+          .slice(0, 5),
       };
+    } else if (isLinked) {
+      const prompt = buildLinkedPartsShortNotePrompt({
+        module: { code: primary.module.code, title: primary.module.title },
+        title: baseTitle(primary.title),
+        lectureDate: formatLectureDate(primary.lectureDate),
+        parts: linkedNotes.map((part, index) => ({
+          partNumber: rows[index]?.part_number ?? index + 1,
+          partCount: rows.length,
+          title: part.title,
+          sections: part.sections.map((section) => ({
+            heading: section.heading,
+            blocks: section.blocks,
+          })),
+        })),
+      });
+      const parts: GeminiPart[] = prompt;
+      const generated = await generateJson<GeneratedShortNote>({
+        system: LINKED_PARTS_SHORT_NOTE_SYSTEM_INSTRUCTION,
+        parts,
+        schema: SHORT_NOTE_RESPONSE_SCHEMA,
+        maxOutputTokens: 2048,
+        timeoutMs: 60_000,
+      });
+      short = sanitizeLinkedPartsShortNote(generated, {
+        maxKeyPoints: 6,
+        maxAtAGlance: 5,
+        maxTerms: 5,
+        overviewChars: 800,
+      });
     } else {
       const prompt = buildShortNotePrompt({
-        module: { code: stored.module.code, title: stored.module.title },
-        title: stored.title,
-        subtitle: stored.subtitle || `${formatLectureDate(stored.lectureDate)} lecture`,
-        lectureDate: formatLectureDate(stored.lectureDate),
-        sections: stored.sections.map((section) => ({
+        module: { code: primary.module.code, title: primary.module.title },
+        title: primary.title,
+        subtitle:
+          primary.subtitle || `${formatLectureDate(primary.lectureDate)} lecture`,
+        lectureDate: formatLectureDate(primary.lectureDate),
+        sections: primary.sections.map((section) => ({
           heading: section.heading,
           blocks: section.blocks,
         })),
@@ -255,39 +414,51 @@ export async function POST(
       short = sanitizeShortNote(generated);
     }
 
-    const allBlocks = stored.sections.flatMap((section) => section.blocks);
+    const allBlocks = allSections.flatMap((section) => section.blocks);
+    const displayTitle = isLinked
+      ? baseTitle(primary.title)
+      : primary.title;
+    const displaySubtitle = isLinked
+      ? `All ${rows.length} linked parts · ${formatLectureDate(primary.lectureDate)}`
+      : primary.subtitle || `${formatLectureDate(primary.lectureDate)} lecture`;
     const renderData = {
       module: {
-        code: stored.module.code,
-        title: stored.module.title,
-        accent: asAccent(stored.module.accent),
+        code: primary.module.code,
+        title: primary.module.title,
+        accent: asAccent(primary.module.accent),
       },
-      title: stored.title,
-      subtitle: stored.subtitle || `${formatLectureDate(stored.lectureDate)} lecture`,
-      lectureDate: formatLectureDate(stored.lectureDate),
+      title: displayTitle,
+      subtitle: displaySubtitle,
+      lectureDate: formatLectureDate(primary.lectureDate),
       readMinutes: Math.max(3, Math.round(fullNoteText.split(/\s+/).length / 200)),
       overview: spansText(short.overview),
       keyPoints: short.keyPoints.map(spansText).filter(Boolean).slice(0, 6),
       atAGlance: short.atAGlance,
       terms: short.terms,
-      sections: stored.sections.map((section) => ({
-        title: section.heading,
-        weight: section.blocks.length,
-      })),
+      sections: linkedNotes.flatMap((part) =>
+        part.sections.map((section) => ({
+          title: section.heading,
+          weight: section.blocks.length,
+        }))
+      ),
       sources: sources.map((source) => ({
         title: source.title,
         authors: source.author ?? "",
         pages: [] as string[],
       })),
-      workedExampleCount: allBlocks.filter((block) => block.kind === "example").length,
-      practiceCount: allBlocks.filter((block) => block.kind === "practice").length,
+      workedExampleCount: allBlocks.filter((block) => block.kind === "example")
+        .length,
+      practiceCount: allBlocks.filter((block) => block.kind === "practice")
+        .length,
       visual: findVisual(allBlocks),
     };
 
     const { bytes, artSource } = await renderShortNoteImage(renderData);
 
-    const imagePath = `${user.id}/short-notes/${noteId}.png`;
-    const imageName = buildImageName(stored.module.code, stored.title);
+    // Linked parts share one image. Store it on part 1 so every part can load
+    // it and only one short-note row is used.
+    const imagePath = `${user.id}/short-notes/${targetNoteId}.png`;
+    const imageName = buildImageName(primary.module.code, displayTitle);
     const { error: uploadError } = await supabase.storage
       .from(SHORT_NOTE_IMAGE_BUCKET)
       .upload(imagePath, bytes, {
@@ -299,7 +470,7 @@ export async function POST(
 
     const { error: upsertError } = await supabase.from("short_notes").upsert(
       {
-        note_id: noteId,
+        note_id: targetNoteId,
         overview: short.overview,
         key_points: short.keyPoints,
         at_a_glance: short.atAGlance,
@@ -328,19 +499,24 @@ export async function POST(
   } catch (caught) {
     console.error("[lumen] short note image error:", caught);
     const raw =
-      caught instanceof Error ? caught.message : "Lumen could not generate the short note image.";
-    const message = /does not exist|schema cache|combined_short_notes|image_path/i.test(raw)
+      caught instanceof Error
+        ? caught.message
+        : "Lumen could not generate the short note image.";
+    const message = /does not exist|schema cache|combined_short_notes|image_path/i.test(
+      raw
+    )
       ? "Short note images are not available right now. Please try again shortly."
       : raw;
-    const status = /not found/i.test(raw) ? 404 : /sign in/i.test(raw) ? 401 : 500;
+    const status = /not found/i.test(raw)
+      ? 404
+      : /sign in/i.test(raw)
+        ? 401
+        : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }
 
-export async function DELETE(
-  _request: Request,
-  context: RouteContext
-) {
+export async function DELETE(_request: Request, context: RouteContext) {
   try {
     const { noteId } = await context.params;
     const supabase = await createClient();
@@ -352,21 +528,35 @@ export async function DELETE(
     const note = await getOwnedNote(supabase, user.id, noteId);
     if (!note) return error("This note could not be found.", 404);
 
-    const short = normalizeOne(note.short_notes);
+    const rows =
+      note.part_group_id && (note.part_count ?? 1) > 1
+        ? await getGroupNotes(
+            supabase,
+            user.id,
+            note.module_id,
+            note.part_group_id
+          )
+        : [note];
+    const savedShort = findSavedShort(rows.length > 0 ? rows : [note]);
+    const short = savedShort?.short ?? normalizeOne(note.short_notes);
+
     if (short?.image_path) {
-      await supabase.storage.from(SHORT_NOTE_IMAGE_BUCKET).remove([short.image_path]);
+      await supabase.storage
+        .from(SHORT_NOTE_IMAGE_BUCKET)
+        .remove([short.image_path]);
     }
 
     const { error: deleteError } = await supabase
       .from("short_notes")
       .delete()
-      .eq("note_id", noteId);
+      .eq("note_id", savedShort?.note.id ?? noteId);
     if (deleteError) throw new Error(deleteError.message);
 
     return NextResponse.json({ ok: true });
   } catch (caught) {
     console.error("[lumen] short note delete error:", caught);
-    const message = caught instanceof Error ? caught.message : "Could not delete the short note.";
+    const message =
+      caught instanceof Error ? caught.message : "Could not delete the short note.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

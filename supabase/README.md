@@ -98,14 +98,24 @@ that is grounded in the module's reference books.
   hierarchy). Visuals are capped at three per note, rendered as inline SVG, and
   use only numbers present in the lecture input or book excerpts — the model is
   told never to invent data.
-- Slide decks are uploaded to the `lecture-slides` bucket first. PDF decks are
-  sent to Gemini directly; PPTX decks are unzipped server-side and their slide
-  text plus speaker notes are extracted. Legacy `.ppt` files are rejected.
+- Slide decks are uploaded to the `lecture-slides` bucket first. Small PDF
+  decks are sent to Gemini directly; large PDFs are read server-side as
+  page-marked text. PPTX decks are unzipped server-side and their slide text
+  plus speaker notes are extracted. Legacy `.ppt` files are rejected.
 - Books without extracted text (EPUB-only, or PDFs added before text storage
   existed) are shown as unavailable on the generate screen.
 - The full note, its sections, citations, and source books are stored in
   `notes`, `note_sections`, `note_section_citations`, and `note_sources`.
   If a write fails midway, the partial note is deleted.
+- There is no fixed slide-page limit. Oversized lecture text (and large PDF
+  slide decks that are read as page-marked text) is split into linked notes:
+  two parts produce two full notes. They share `part_group_id` and carry
+  `part_number` / `part_count` for previous/next navigation at the end of each
+  note. A short note generated from any part uses all parts together and saves
+  one PNG.
+
+Apply `migrations/20261215100000_linked_note_parts.sql` before using linked
+notes. The columns default to `1 of 1`, so existing notes are unaffected.
 
 Each full note ends with two extra sections:
 

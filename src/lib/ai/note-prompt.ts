@@ -222,6 +222,8 @@ export type NotePromptInput = {
   slidesText: string;
   slidesAsPdf: boolean;
   excerpts: BookExcerpt[];
+  partNumber?: number;
+  partCount?: number;
 };
 
 export function buildNotePrompt(input: NotePromptInput): GeminiPart[] {
@@ -232,6 +234,14 @@ export function buildNotePrompt(input: NotePromptInput): GeminiPart[] {
   lines.push(`Title: ${input.module.title}`);
   lines.push(`Semester: ${input.module.semester}`);
   lines.push("");
+
+  if (input.partCount && input.partCount > 1) {
+    lines.push("NOTE PART");
+    lines.push(
+      `This is part ${input.partNumber ?? 1} of ${input.partCount}. Cover only this part of the lecture input. Do not invent content from parts that are not supplied.`
+    );
+    lines.push("");
+  }
 
   lines.push("LECTURE INPUT");
   lines.push(`Title: ${input.lectureTitle || "(untitled lecture)"}`);
@@ -284,7 +294,9 @@ export function buildNotePrompt(input: NotePromptInput): GeminiPart[] {
   }
 
   lines.push(
-    "Now write the full detailed note as JSON that matches the required schema. Cite the provided books where they support the lecture."
+    input.partCount && input.partCount > 1
+      ? `Now write part ${input.partNumber ?? 1} of ${input.partCount} as JSON that matches the required schema. Cite the provided books where they support this part.`
+      : "Now write the full detailed note as JSON that matches the required schema. Cite the provided books where they support the lecture."
   );
 
   return [{ text: lines.join("\n") }];

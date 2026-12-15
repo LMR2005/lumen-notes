@@ -29,8 +29,9 @@ type GenerateFormProps = {
 
 const stages = [
   "Reading your lecture input",
+  "Preparing linked parts if needed",
   "Searching the reference books",
-  "Writing the full note",
+  "Writing the full notes",
 ];
 
 const MAX_SLIDES_BYTES = 30 * 1024 * 1024;
@@ -102,8 +103,9 @@ export function GenerateForm({
     setStage(0);
     clearStageTimers();
     stageTimers.current = [
-      window.setTimeout(() => setStage(1), 3000),
-      window.setTimeout(() => setStage(2), 9000),
+      window.setTimeout(() => setStage(1), 2500),
+      window.setTimeout(() => setStage(2), 6000),
+      window.setTimeout(() => setStage(3), 12000),
     ];
 
     const supabase = createClient();
@@ -159,6 +161,8 @@ export function GenerateForm({
 
       const result = (await response.json().catch(() => null)) as {
         noteId?: string;
+        noteIds?: string[];
+        parts?: number;
         error?: string;
       } | null;
 
@@ -242,9 +246,10 @@ export function GenerateForm({
               onFile={setSlides}
             />
             <p className="mt-2 text-[11px] leading-5 text-ink-faint">
-              PDF decks are read directly by the AI. PPTX decks are read as
-              slide text and speaker notes. Legacy .ppt files should be saved as
-              PDF or PPTX first.
+              Small PDF decks are read directly by the AI. Large PDFs and PPTX decks are read as slide text. Legacy .ppt files should be saved as PDF or PPTX first.
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-ink-faint">
+              There is no fixed page limit. If a lecture is too large for one AI request, Lumen automatically splits it into linked full notes — 2 parts means 2 notes — and the short note image covers every part.
             </p>
           </div>
 
@@ -315,8 +320,8 @@ export function GenerateForm({
                 ))}
               </ul>
               <p className="mt-3 text-[10.5px] leading-4 text-forest/70">
-                This can take a minute while Lumen reads the books and writes the
-                full note.
+                This can take a few minutes for long decks while Lumen reads the books and writes the
+                linked notes.
               </p>
             </div>
           )}
@@ -458,7 +463,7 @@ export function GenerateForm({
               <div>
                 <p className="text-[12px] font-medium text-ink">Full detailed note</p>
                 <p className="mt-0.5 text-[10.5px] leading-4 text-ink-faint">
-                  Structured sections grounded in your lecture and the selected books.
+                  Structured sections grounded in your lecture and the selected books. Oversized lectures become linked parts.
                 </p>
               </div>
             </div>

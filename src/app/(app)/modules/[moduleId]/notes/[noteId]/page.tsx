@@ -9,6 +9,7 @@ import {
   getBooks,
   getModule,
   getNote,
+  getNoteParts,
   getNotes,
   requireUser,
 } from "@/lib/supabase/queries";
@@ -36,9 +37,23 @@ export default async function NotePage({
 
   if (!note) notFound();
 
+  const partNotes =
+    note.partGroupId && note.partCount > 1
+      ? await getNoteParts(user.id, moduleId, note.partGroupId)
+      : [];
+  const partLinks = partNotes.map((part) => ({
+    id: part.id,
+    partNumber: part.partNumber,
+    partCount: part.partCount,
+    title: part.title,
+  }));
+  const linkedIds = new Set(partLinks.map((part) => part.id));
+
   const noteBooks = moduleBooks.filter((book) => note.bookIds.includes(book.id));
   const citations = getCitationsForNote(note);
-  const otherNotes = moduleNotes.filter((item) => item.id !== note.id).slice(0, 2);
+  const otherNotes = moduleNotes
+    .filter((item) => item.id !== note.id && !linkedIds.has(item.id))
+    .slice(0, 2);
 
   const sourcesCard = (
     <section className="card overflow-hidden">
@@ -182,6 +197,7 @@ export default async function NotePage({
           module={activeModule}
           books={noteBooks}
           citations={citations}
+          partLinks={partLinks}
         />
 
         <aside className="hidden space-y-4 xl:sticky xl:top-6 xl:block print:hidden">

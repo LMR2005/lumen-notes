@@ -90,6 +90,9 @@ type NoteSummaryRow = {
   summary_provided: boolean | null;
   note_sources: NoteSourceRow[] | null;
   short_notes: ShortNoteSummaryRow | ShortNoteSummaryRow[] | null;
+  part_group_id?: string | null;
+  part_number?: number | null;
+  part_count?: number | null;
 };
 
 type SectionCitationRow = {
@@ -160,6 +163,9 @@ function mapNoteSummary(row: NoteSummaryRow): NoteSummary {
     summaryProvided: Boolean(row.summary_provided),
     hasShortNoteImage: Boolean(short?.image_path),
     bookIds: (row.note_sources ?? []).map((source) => source.book_id),
+    partGroupId: row.part_group_id ?? null,
+    partNumber: row.part_number ?? 1,
+    partCount: row.part_count ?? 1,
   };
 }
 
@@ -174,11 +180,13 @@ export const getCurrentUser = cache(async (): Promise<AppUser | null> => {
 
   if (!user) return null;
 
-  let { data: profile, error: profileError } = await supabase
+  const profileResult = await supabase
     .from("profiles")
     .select("full_name, university, program, semester, plan")
     .eq("id", user.id)
     .maybeSingle<ProfileRow>();
+  let { data: profile } = profileResult;
+  const { error: profileError } = profileResult;
 
   // Backward-compatible before plan migration is applied.
   if (profileError) {
@@ -359,7 +367,7 @@ export async function getNotes(
   await connection();
   const supabase = await createClient();
 
-  function run(withImages: boolean) {
+  function run(withImages: boolean, withParts = false) {
     let query = supabase
       .from("notes")
       .select(
@@ -367,7 +375,7 @@ export async function getNotes(
           withImages
             ? ", short_notes!short_notes_note_id_fkey(image_path)"
             : ""
-        }`
+        }${withParts ? ", part_group_id, part_number, part_count" : ""}`
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
@@ -376,13 +384,45 @@ export async function getNotes(
     return query;
   }
 
-  let { data, error } = await run(true);
+  let { data, error } = await run(true, true);
   if (error) {
-    // Pre-migration databases do not have short_notes.image_path yet, so fall
-    // back to the plain listing instead of breaking the whole library.
+    // Pre-migration databases do not have these columns yet, so fall back to
+    // the plain listing instead of breaking the whole library.
+    ({ data, error } = await run(true));
+  }
+  if (error) {
     ({ data, error } = await run(false));
   }
   if (error) throw new Error(error.message);
+
+  return ((data ?? []) as unknown as NoteSummaryRow[]).map(mapNoteSummary);
+}
+
+/** All full notes generated from one oversized lecture, in part order. */
+export async function getNoteParts(
+  userId: string,
+  moduleId: string,
+  partGroupId: string
+): Promise<NoteSummary[]> {
+  await connection();
+  const supabase = await createClient();
+
+  function run(withParts: boolean) {
+    return supabase
+      .from("notes")
+      .select(
+        `id, module_id, title, subtitle, lecture_date, created_at, read_minutes, slides_name, summary_provided, note_sources(book_id), short_notes!short_notes_note_id_fkey(image_path)${
+          withParts ? ", part_group_id, part_number, part_count" : ""
+        }`
+      )
+      .eq("user_id", userId)
+      .eq("module_id", moduleId)
+      .eq("part_group_id", partGroupId)
+      .order("part_number", { ascending: true });
+  }
+
+  const { data, error } = await run(true);
+  if (error) return [];
 
   return ((data ?? []) as unknown as NoteSummaryRow[]).map(mapNoteSummary);
 }
@@ -456,16 +496,19 @@ export async function getNote(
   // run the stored-image migration yet.
   const baseSelect =
     "id, module_id, title, subtitle, lecture_date, created_at, read_minutes, slides_name, summary_provided, input_summary, note_sources(book_id, pages), note_sections(id, position, heading, blocks, note_section_citations(book_id, page))";
+  const partSelect = ", part_group_id, part_number, part_count";
   const imageSelect =
     "short_notes!short_notes_note_id_fkey(overview, key_points, at_a_glance, terms, image_path, image_name, image_generated_at)";
   const plainShortSelect =
     "short_notes!short_notes_note_id_fkey(overview, key_points, at_a_glance, terms)";
 
-  function run(withImages: boolean) {
+  function run(withImages: boolean, withParts = false) {
     return supabase
       .from("notes")
       .select(
-        `${baseSelect}, ${withImages ? imageSelect : plainShortSelect}`
+        `${baseSelect}${withParts ? partSelect : ""}, ${
+          withImages ? imageSelect : plainShortSelect
+        }`
       )
       .eq("id", noteId)
       .eq("module_id", moduleId)
@@ -473,7 +516,8 @@ export async function getNote(
       .maybeSingle();
   }
 
-  let { data, error } = await run(true);
+  let { data, error } = await run(true, true);
+  if (error) ({ data, error } = await run(true));
   if (error) ({ data, error } = await run(false));
 
   if (error) throw new Error(error.message);
@@ -482,9 +526,37 @@ export async function getNote(
   const row = data as unknown as NoteRow;
   const summary = mapNoteSummary(row);
   const sources = row.note_sources ?? [];
-  const shortNoteRow = Array.isArray(row.short_notes)
+  let shortNoteRow = Array.isArray(row.short_notes)
     ? row.short_notes[0]
     : row.short_notes;
+
+  // A linked-part short note is stored once on part 1. Show that same image on
+  // every part so students can generate it from any part of the lecture.
+  if (!shortNoteRow?.image_path && row.part_group_id && (row.part_count ?? 1) > 1) {
+    const { data: groupRows, error: groupError } = await supabase
+      .from("notes")
+      .select(
+        "id, short_notes!short_notes_note_id_fkey(overview, key_points, at_a_glance, terms, image_path, image_name, image_generated_at)"
+      )
+      .eq("user_id", userId)
+      .eq("module_id", moduleId)
+      .eq("part_group_id", row.part_group_id)
+      .order("part_number", { ascending: true });
+
+    if (!groupError) {
+      for (const groupRow of (groupRows ?? []) as {
+        short_notes: ShortNoteRow | ShortNoteRow[] | null;
+      }[]) {
+        const candidate = Array.isArray(groupRow.short_notes)
+          ? groupRow.short_notes[0]
+          : groupRow.short_notes;
+        if (candidate?.image_path) {
+          shortNoteRow = candidate;
+          break;
+        }
+      }
+    }
+  }
 
   const sections = [...(row.note_sections ?? [])]
     .sort((a, b) => a.position - b.position)
