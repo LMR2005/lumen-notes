@@ -15,10 +15,17 @@ type GeminiResponse = {
 
 export class AiNotConfiguredError extends Error {}
 
+export type AiRequestErrorCode =
+  | "input_too_large"
+  | "output_too_long"
+  | "rate_limit"
+  | "generic";
+
 export class AiRequestError extends Error {
   constructor(
     message: string,
-    readonly status = 502
+    readonly status = 502,
+    readonly code: AiRequestErrorCode = "generic"
   ) {
     super(message);
   }
@@ -54,26 +61,68 @@ function retryDelayMs(response: Response | null, attempt: number) {
   return RETRY_DELAYS_MS[attempt - 1] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1];
 }
 
-function friendlyError(status: number, detail: string | undefined) {
+function friendlyError(
+  status: number,
+  detail: string | undefined
+): { message: string; code: AiRequestErrorCode } {
+  const lower = (detail ?? "").toLowerCase();
   const suffix = detail ? ` (${detail})` : "";
 
   if (status === 400) {
-    return `Gemini rejected the request. Check that GEMINI_API_KEY is valid${suffix}.`;
+    const inputTooLarge =
+      lower.includes("too long") ||
+      lower.includes("too large") ||
+      lower.includes("token count") ||
+      lower.includes("tokens exceed") ||
+      lower.includes("exceeds the limit") ||
+      lower.includes("payload size") ||
+      lower.includes("request payload") ||
+      lower.includes("input is too") ||
+      lower.includes("content is too");
+
+    if (inputTooLarge) {
+      return {
+        message:
+          "The lecture material is too long for the AI to process in one go. Lumen will split it into linked notes.",
+        code: "input_too_large",
+      };
+    }
+
+    return {
+      message: `Gemini rejected the request. Check that GEMINI_API_KEY is valid${suffix}.`,
+      code: "generic",
+    };
   }
   if (status === 401 || status === 403) {
-    return "The Gemini API key was rejected. Check GEMINI_API_KEY in .env.local.";
+    return {
+      message:
+        "The Gemini API key was rejected. Check GEMINI_API_KEY in .env.local.",
+      code: "generic",
+    };
   }
   if (status === 404) {
-    return `The configured Gemini model was not found. Set GEMINI_MODEL to a model your key can use${suffix}.`;
+    return {
+      message: `The configured Gemini model was not found. Set GEMINI_MODEL to a model your key can use${suffix}.`,
+      code: "generic",
+    };
   }
   if (status === 429) {
-    return "Gemini's rate limit was reached. Wait a moment, then try again.";
+    return {
+      message: "Gemini's rate limit was reached. Wait a moment, then try again.",
+      code: "rate_limit",
+    };
   }
   if (status >= 500) {
-    return "Gemini is temporarily unavailable. Please try again in a minute.";
+    return {
+      message: "Gemini is temporarily unavailable. Please try again in a minute.",
+      code: "generic",
+    };
   }
 
-  return `Gemini could not generate the note${suffix}.`;
+  return {
+    message: `Gemini could not generate the note${suffix}.`,
+    code: "generic",
+  };
 }
 
 export async function generateJson<T>(options: {
@@ -146,9 +195,11 @@ export async function generateJson<T>(options: {
 
     if (!RETRYABLE_STATUSES.has(status) || attempt === MAX_ATTEMPTS) {
       console.error(`[lumen] Gemini ${status}: ${detail ?? "unknown error"}`);
+      const friendly = friendlyError(status, detail?.slice(0, 240));
       throw new AiRequestError(
-        friendlyError(status, detail?.slice(0, 240)),
-        status === 429 ? 503 : 502
+        friendly.message,
+        status === 429 ? 503 : 502,
+        friendly.code
       );
     }
 
@@ -169,7 +220,9 @@ export async function generateJson<T>(options: {
 
   if (candidate?.finishReason === "MAX_TOKENS") {
     throw new AiRequestError(
-      "The note was too long for the AI to finish. Try a shorter lecture summary."
+      "The note was too long for the AI to finish. Try a shorter lecture summary, fewer reference books, or a shorter slide deck (split long slides into parts).",
+      502,
+      "output_too_long"
     );
   }
 

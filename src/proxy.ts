@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const protectedPrefixes = ["/modules", "/library"];
+const protectedPrefixes = ["/modules", "/library", "/admin"];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -36,7 +36,7 @@ export async function proxy(request: NextRequest) {
   const isProtected = protectedPrefixes.some((prefix) =>
     pathname.startsWith(prefix)
   );
-  const isAuthPage = pathname === "/" || pathname === "/register";
+    const isAuthPage = pathname === "/" || pathname === "/register";
 
   if (!user && isProtected) {
     const redirectUrl = request.nextUrl.clone();

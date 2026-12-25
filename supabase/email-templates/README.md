@@ -31,6 +31,27 @@ a different browser or device. Do **not** replace it with
 `{{ .ConfirmationURL }}`; that uses the PKCE code-verifier cookie from the
 sign-up browser and fails when the link is opened elsewhere.
 
+## Reset password
+
+1. Open **Supabase Dashboard → Authentication → Emails → Reset password**.
+2. Set the subject to:
+
+   ```text
+   Reset your Lumen password
+   ```
+
+3. Replace the message body with the contents of
+   [`recovery.html`](./recovery.html).
+
+The button links to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery`.
+`{{ .RedirectTo }}` is the app's recovery redirect, `https://…/auth/recovery`,
+which verifies the token and sends the user to `/reset-password`. The token-hash
+flow works even when the email is opened on a different device.
+
+`resetPasswordForEmail` is called from the **Forgot password?** screen in the
+app. If no email arrives, check **Authentication → Rate Limits** and the SMTP
+settings below — the built-in sender only allows a couple of messages per hour.
+
 ## Before sending
 
 The deployed origin must be allowed in **Authentication → URL Configuration**.

@@ -1,5 +1,7 @@
 export type AccentName = "forest" | "ocean" | "clay" | "plum";
 
+export type PlanTier = "trial" | "full";
+
 export type AppUser = {
   id: string;
   email: string;
@@ -9,6 +11,8 @@ export type AppUser = {
   program: string;
   university: string;
   semester: number;
+  plan: PlanTier;
+  isAdmin: boolean;
 };
 
 export type Module = {
@@ -134,6 +138,10 @@ export type Note = {
   summaryProvided: boolean;
   inputSummary: string;
   bookIds: string[];
+  /** Shared id when a long lecture was split into several linked notes. */
+  partGroupId?: string | null;
+  partNumber: number;
+  partCount: number;
   shortNote: ShortNote;
   fullNote: NoteSection[];
 };
@@ -151,6 +159,9 @@ export type NoteSummary = {
   summaryProvided: boolean;
   hasShortNoteImage: boolean;
   bookIds: string[];
+  partGroupId?: string | null;
+  partNumber: number;
+  partCount: number;
 };
 
 export function getCitationsForNote(note: Note) {

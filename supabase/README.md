@@ -98,14 +98,24 @@ that is grounded in the module's reference books.
   hierarchy). Visuals are capped at three per note, rendered as inline SVG, and
   use only numbers present in the lecture input or book excerpts — the model is
   told never to invent data.
-- Slide decks are uploaded to the `lecture-slides` bucket first. PDF decks are
-  sent to Gemini directly; PPTX decks are unzipped server-side and their slide
-  text plus speaker notes are extracted. Legacy `.ppt` files are rejected.
+- Slide decks are uploaded to the `lecture-slides` bucket first. Small PDF
+  decks are sent to Gemini directly; large PDFs are read server-side as
+  page-marked text. PPTX decks are unzipped server-side and their slide text
+  plus speaker notes are extracted. Legacy `.ppt` files are rejected.
 - Books without extracted text (EPUB-only, or PDFs added before text storage
   existed) are shown as unavailable on the generate screen.
 - The full note, its sections, citations, and source books are stored in
   `notes`, `note_sections`, `note_section_citations`, and `note_sources`.
   If a write fails midway, the partial note is deleted.
+- There is no fixed slide-page limit. Oversized lecture text (and large PDF
+  slide decks that are read as page-marked text) is split into linked notes:
+  two parts produce two full notes. They share `part_group_id` and carry
+  `part_number` / `part_count` for previous/next navigation at the end of each
+  note. A short note generated from any part uses all parts together and saves
+  one PNG.
+
+Apply `migrations/20261215100000_linked_note_parts.sql` before using linked
+notes. The columns default to `1 of 1`, so existing notes are unaffected.
 
 Each full note ends with two extra sections:
 
@@ -213,11 +223,13 @@ In **Supabase Dashboard → Authentication → URL Configuration**:
 - **Redirect URLs:** add every origin that can register:
   - `https://<your-production-domain>/auth/confirm`
   - `https://<your-production-domain>/auth/callback`
+  - `https://<your-production-domain>/auth/recovery`
   - `http://localhost:3000/auth/confirm`
   - `http://localhost:3000/auth/callback`
+  - `http://localhost:3000/auth/recovery`
   - For Vercel preview deployments, also add the exact preview origin plus
-    `/auth/confirm` and `/auth/callback`, or a scoped wildcard such as
-    `https://*-<your-team>.vercel.app/**`.
+    `/auth/confirm`, `/auth/callback`, and `/auth/recovery`, or a scoped wildcard
+    such as `https://*-<your-team>.vercel.app/**`.
 
 Then open **Authentication → Emails → Confirm signup** and use the ready-made
 template in [`email-templates/confirm-signup.html`](./email-templates/confirm-signup.html).
@@ -235,6 +247,46 @@ flow needs the code-verifier cookie from the browser that signed up.
 
 After changing the template or URL configuration, request a new confirmation
 email. Existing links were generated with the old settings.
+
+## Password reset
+
+The **Forgot password?** link opens `/reset-password`, which calls
+`supabase.auth.resetPasswordForEmail(email, { redirectTo: "<origin>/auth/recovery" })`.
+The email link hits `/auth/recovery`; that route verifies the `token_hash` and
+sends the browser to `/reset-password`, where the user sets a new password.
+
+Supabase must be configured for the email to arrive:
+
+- **Authentication → URL Configuration → Redirect URLs** must include
+  `https://<your-production-domain>/auth/recovery` and
+  `http://localhost:3000/auth/recovery`.
+- **Authentication → Emails → Reset password** should use the branded template
+  in [`email-templates/recovery.html`](./email-templates/recovery.html) with the
+  subject `Reset your Lumen password`.
+- **Authentication → Emails → SMTP Settings** should use your own provider for
+  production. The built-in sender is limited to a few messages per hour
+  (2/hour on the free plan), so reset and confirmation emails can silently stop
+  arriving once that quota is hit.
+
+## Plans and admin access
+
+Admins manage access at `/admin` (the email must be listed in `ADMIN_EMAILS`,
+and `SUPABASE_SERVICE_ROLE_KEY` must be set). Each row has two actions:
+
+- **Grant full** sets `profiles.plan = 'full'`.
+- **Revoke** sets it back to `'trial'`. This does not delete any modules, books,
+  or notes; it only re-applies the trial limits.
+
+Apply both migrations before using these controls:
+
+1. `migrations/20261210100000_profile_plans.sql` — adds the plan columns,
+   trial-limit triggers, and the plan-change guard.
+2. `migrations/20261213120000_fix_plan_change_guard.sql` — lets the service
+   role change plans. The original guard read only
+   `request.jwt.claim.role`, which some projects leave empty, so every grant or
+   revoke raised `Not allowed to change plan.`
+
+The guard still blocks signed-in users from changing their own plan.
 
 ## Test user (manual seed)
 

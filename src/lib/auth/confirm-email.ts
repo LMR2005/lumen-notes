@@ -39,17 +39,23 @@ function publicOrigin(request: Request) {
  * token hash does not need the PKCE verifier cookie, so it also works when the
  * email is opened on a different device.
  */
-export async function confirmEmail(request: Request) {
+export async function confirmEmail(request: Request, defaultNext = "/modules") {
   const { searchParams } = new URL(request.url);
   const origin = publicOrigin(request);
-  const next = safeNextPath(searchParams.get("next"));
+  const nextParam = searchParams.get("next");
+  const next = nextParam ? safeNextPath(nextParam) : defaultNext;
   const supabase = await createClient();
 
-  const fail = (reason: "confirmation" | "oauth" | "callback" = "confirmation") =>
-    NextResponse.redirect(`${origin}/?authError=${reason}`);
+  const fail = (reason: "confirmation" | "oauth" | "callback" | "recovery" = "confirmation") => {
+    const target = reason === "recovery" ? "/reset-password" : "/";
+    return NextResponse.redirect(`${origin}${target}?authError=${reason}`);
+  };
 
   // Supabase forwards provider/verification errors to this route.
   if (searchParams.get("error")) {
+    if (searchParams.get("type") === "recovery" || next === "/reset-password") {
+      return fail("recovery");
+    }
     return fail(searchParams.get("code") ? "confirmation" : "oauth");
   }
 
@@ -57,8 +63,7 @@ export async function confirmEmail(request: Request) {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) return NextResponse.redirect(`${origin}${next}`);
-    // The code may belong to an OAuth flow or an email confirmation flow.
-    return fail("callback");
+    return fail(next === "/reset-password" ? "recovery" : "callback");
   }
 
   const tokenHash = searchParams.get("token_hash");
@@ -69,8 +74,8 @@ export async function confirmEmail(request: Request) {
       token_hash: tokenHash,
     });
     if (!error) return NextResponse.redirect(`${origin}${next}`);
-    return fail("confirmation");
+    return fail(type === "recovery" ? "recovery" : "confirmation");
   }
 
-  return fail("confirmation");
+  return fail(next === "/reset-password" ? "recovery" : "confirmation");
 }

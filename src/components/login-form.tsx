@@ -119,13 +119,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
             <label htmlFor="password" className="label">
               Password
             </label>
-            <button
-              type="button"
-              className="mb-1.5 text-[12px] font-medium text-forest hover:underline"
-              title="Password recovery is not available yet."
-            >
-              Forgot password?
-            </button>
+            <Link href="/reset-password" className="mb-1.5 text-[12px] font-medium text-forest hover:underline">Forgot password?</Link>
           </div>
           <div className="relative">
             <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-faint" />
@@ -174,7 +168,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
         {loading ? (
           <>
             <LoaderCircle className="size-4 animate-spin" />
-            Signing you in…
+            Signing you in???
           </>
         ) : (
           <>

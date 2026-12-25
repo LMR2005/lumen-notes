@@ -38,8 +38,28 @@ Output fields:
 - atAGlance: 4 or 5 label/value pairs for the most useful facts, formulas, values, or units across the notes. Label at most 18 characters, value at most 60 characters.
 - terms: 4 or 5 key terms, each with a definition of at most 18 words.`;
 
+const LINKED_PARTS_SYSTEM_INSTRUCTION = `You are Lumen, an academic study-note editor for university students.
+
+Your job: turn every linked part of one lecture into a single one-page revision brief that a student can scan in under three minutes.
+
+Rules:
+1. Use only facts that already appear in the supplied parts. Never add new facts, examples, citations, or outside knowledge.
+2. Cover all parts together. The overview and key points must show what was covered that day, including ideas introduced in later parts and links between parts.
+3. Write short, concrete sentences. Prefer numbers and symbols over long descriptions.
+4. Write all mathematics symbolically, never as spoken words. Use =, +, -, ×, /, and ^ for powers. For example write "y = x^2 - 6x + 5", never "y equals x squared minus 6x plus 5". This applies everywhere, including formulas inside labels and key terms.
+5. If an exponent or numerator has more than one term, wrap it in parentheses: write "x^(n - 1)" and "(s_2 - s_1) / (t_2 - t_1)", never "x^n - 1" when you mean n minus one as the power.
+6. No markdown, no headings, no bullet characters, no emoji.
+
+Output fields:
+- overview: 2 or 3 sentences, at most 70 words, describing the whole lecture across every part.
+- keyPoints: 5 or 6 short bullets. Each is one complete idea, at most 24 words. Spread them across all parts and prefer the most exam-relevant ideas.
+- atAGlance: 4 or 5 label/value pairs for the most useful facts, formulas, values, or units across every part. Label at most 18 characters, value at most 60 characters.
+- terms: 4 or 5 key terms, each with a definition of at most 18 words.`;
+
 export const SHORT_NOTE_SYSTEM_INSTRUCTION = SYSTEM_INSTRUCTION;
 export const COMBINED_SHORT_NOTE_SYSTEM_INSTRUCTION = COMBINED_SYSTEM_INSTRUCTION;
+export const LINKED_PARTS_SHORT_NOTE_SYSTEM_INSTRUCTION =
+  LINKED_PARTS_SYSTEM_INSTRUCTION;
 
 export const SHORT_NOTE_RESPONSE_SCHEMA: Record<string, unknown> = {
   type: "OBJECT",
@@ -164,18 +184,38 @@ export type CombinedShortNotePromptInput = {
   }[];
 };
 
+// Linked parts can be long. Keep the brief prompt inside a predictable size
+// while still giving the model every section heading ("what was covered").
+const MAX_SECTION_PROMPT_CHARS = 45_000;
+
 function appendSections(
   lines: string[],
-  sections: { heading: string; blocks: Block[] }[]
+  sections: { heading: string; blocks: Block[] }[],
+  remaining = MAX_SECTION_PROMPT_CHARS
 ) {
-  for (const section of sections) {
-    lines.push(`## ${section.heading}`);
-    for (const block of section.blocks) {
-      const text = blockText(block).trim();
-      if (text) lines.push(text.slice(0, 900));
-    }
-    lines.push("");
+  function push(value: string) {
+    lines.push(value);
+    remaining -= value.length + 1;
   }
+
+  for (const section of sections) {
+    if (remaining <= 0) {
+      push("[Later detail omitted to fit the AI request]");
+      return 0;
+    }
+
+    push(`## ${section.heading}`);
+    for (const block of section.blocks) {
+      if (remaining <= 120) break;
+      const text = blockText(block).trim();
+      if (!text) continue;
+      push(text.slice(0, Math.min(900, Math.max(0, remaining - 40))));
+      if (remaining <= 0) break;
+    }
+    push("");
+  }
+
+  return Math.max(0, remaining);
 }
 
 export function buildCombinedShortNotePrompt(
@@ -193,12 +233,68 @@ export function buildCombinedShortNotePrompt(
   );
   lines.push("");
 
+  let remaining = MAX_SECTION_PROMPT_CHARS;
   for (const lecture of input.lectures) {
     lines.push(
       `### Lecture: ${lecture.title} (${lecture.lectureDate}) — ${lecture.subtitle}`
     );
     lines.push("");
-    appendSections(lines, lecture.sections);
+    remaining = appendSections(lines, lecture.sections, remaining);
+    if (remaining <= 0) break;
+  }
+
+  lines.push(
+    "Return only the JSON object that matches the schema: overview, keyPoints, atAGlance, terms."
+  );
+
+  return [{ text: lines.join("\n") }];
+}
+
+export type LinkedPartsShortNotePromptInput = {
+  module: { code: string; title: string };
+  title: string;
+  lectureDate: string;
+  parts: {
+    partNumber: number;
+    partCount: number;
+    title: string;
+    sections: { heading: string; blocks: Block[] }[];
+  }[];
+};
+
+/**
+ * One short-note prompt for every linked part of a split lecture. The parts
+ * are labelled so the model covers the whole day rather than one part.
+ */
+export function buildLinkedPartsShortNotePrompt(
+  input: LinkedPartsShortNotePromptInput
+): GeminiPart[] {
+  const lines: string[] = [];
+  const partCount = input.parts.length;
+
+  lines.push("MODULE");
+  lines.push(`Code: ${input.module.code}`);
+  lines.push(`Title: ${input.module.title}`);
+  lines.push("");
+  lines.push("LINKED PARTS OF ONE LECTURE");
+  lines.push(`Title: ${input.title}`);
+  lines.push(`Date: ${input.lectureDate}`);
+  lines.push(
+    `This lecture was split into ${partCount} linked full notes. Write ONE brief that covers all ${partCount} parts together. Do not treat a part as the whole lecture.`
+  );
+  lines.push(
+    "Ignore worked-example and practice-question sections when choosing main concepts, but use them to judge what each part emphasised."
+  );
+  lines.push("");
+
+  let remaining = MAX_SECTION_PROMPT_CHARS;
+  for (const part of input.parts) {
+    lines.push(
+      `### Part ${part.partNumber} of ${part.partCount}: ${part.title}`
+    );
+    lines.push("");
+    remaining = appendSections(lines, part.sections, remaining);
+    if (remaining <= 0) break;
   }
 
   lines.push(
@@ -324,6 +420,14 @@ export function sanitizeShortNote(
 
 /** Combined briefs use the same sanitising rules as single short notes. */
 export function sanitizeCombinedShortNote(
+  generated: GeneratedCombinedShortNote,
+  limits: ShortNoteSanitizeLimits = {}
+): CleanShortNote {
+  return sanitizeShortNote(generated, limits);
+}
+
+/** Linked-part briefs allow the same richer layout as combined briefs. */
+export function sanitizeLinkedPartsShortNote(
   generated: GeneratedCombinedShortNote,
   limits: ShortNoteSanitizeLimits = {}
 ): CleanShortNote {
